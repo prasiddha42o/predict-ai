@@ -3,10 +3,11 @@ notebooks/
 reports/
 data/raw/cmapss/
 *.ipynb_checkpoints/
-.venv/
-backend/.venv/
+**/.venv/
+**/.venv-*/
+**/.pytest_cache/
 frontend/node_modules/
 frontend/.next/
 **/__pycache__/
-*.db
+**/*.db
 .DS_Store

@@ -7,6 +7,7 @@ __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
 .venv/
+.venv-*/
 venv/
 .pytest_cache/
 .mypy_cache/
@@ -36,3 +37,10 @@ mlruns/
 
 # Docker
 .docker/
+
+# Data
+# Only C-MAPSS FD001 is used (notebook 07, backend RUL model, simulator).
+# FD002-FD004 are fetched on demand by scripts/download_cmapss.py --all.
+data/raw/cmapss/*_FD002.txt
+data/raw/cmapss/*_FD003.txt
+data/raw/cmapss/*_FD004.txt
