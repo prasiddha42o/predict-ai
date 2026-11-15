@@ -1,7 +1,12 @@
 .git/
 notebooks/
 reports/
-data/raw/cmapss/
+# Data: the backend image needs only C-MAPSS FD001 (the turbofan simulator
+# replays it); everything else under data/ stays out of the build context.
+data/**
+!data/raw/cmapss/train_FD001.txt
+!data/raw/cmapss/test_FD001.txt
+!data/raw/cmapss/RUL_FD001.txt
 *.ipynb_checkpoints/
 **/.venv/
 **/.venv-*/

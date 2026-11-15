@@ -16,6 +16,10 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 
 COPY ml/ ml/
 COPY models/ models/
+# The turbofan simulator replays real C-MAPSS FD001 engines, so the image
+# needs those three files (only those -- see .dockerignore). Without them the
+# live feed failed on the first turbofan tick.
+COPY data/raw/cmapss/ data/raw/cmapss/
 COPY backend/ backend/
 
 WORKDIR /app/backend

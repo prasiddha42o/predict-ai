@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -26,6 +27,7 @@ from app.simulator import MillingSimState, TurbofanSimState
 
 router = APIRouter()
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 class ConnectionManager:
@@ -39,11 +41,20 @@ class ConnectionManager:
     def disconnect(self, ws: WebSocket) -> None:
         self._connections.discard(ws)
 
+    @property
+    def has_connections(self) -> bool:
+        return bool(self._connections)
+
     async def broadcast(self, message: dict) -> None:
+        text = json.dumps(message, default=str)
         dead = []
-        for ws in self._connections:
+        # Iterate over a snapshot: `send_text` yields to the event loop, and a
+        # client connecting or disconnecting during that await mutates the
+        # set -- iterating the live set raises "Set changed size during
+        # iteration", which used to kill the whole simulator task.
+        for ws in list(self._connections):
             try:
-                await ws.send_text(json.dumps(message, default=str))
+                await ws.send_text(text)
             except Exception:
                 dead.append(ws)
         for ws in dead:
@@ -81,36 +92,68 @@ def _reading_to_payload(machine: Machine, reading: dict) -> tuple[dict, int | No
     return payload, cycle
 
 
-async def simulator_loop() -> None:
-    registry = get_registry()
-    while True:
-        await asyncio.sleep(settings.simulator_interval_seconds)
-        if not manager._connections:
-            continue  # nothing to score for; nobody is watching
-        db = SessionLocal()
-        try:
-            machines = db.scalars(select(Machine)).all()
-            for machine in machines:
+def _tick_message(machine: Machine, payload: dict, prediction) -> dict:
+    return {
+        "machine_id": machine.id,
+        "machine_name": machine.name,
+        "machine_type": machine.machine_type.value,
+        "reading": payload,
+        "prediction": {
+            "failure_probability": prediction.failure_probability,
+            "anomaly_score": prediction.anomaly_score,
+            "rul_cycles": prediction.rul_cycles,
+            "status": prediction.status.value,
+            "ts": prediction.ts.isoformat(),
+        },
+    }
+
+
+async def run_simulator_tick(registry) -> int:
+    """Tick, score and broadcast every machine once. Returns how many succeeded.
+
+    Each machine is isolated: an exception while simulating or scoring one
+    machine is logged, its transaction rolled back, and the loop moves on to
+    the next machine -- one bad machine must not freeze the whole fleet.
+    """
+    db = SessionLocal()
+    ok = 0
+    try:
+        machines = db.scalars(select(Machine).order_by(Machine.id)).all()
+        for machine in machines:
+            try:
                 state = _get_sim_state(machine)
                 payload, cycle = _reading_to_payload(machine, state.tick())
                 prediction = score_and_store(db, machine, payload, cycle, registry)
-                await manager.broadcast(
-                    {
-                        "machine_id": machine.id,
-                        "machine_name": machine.name,
-                        "machine_type": machine.machine_type.value,
-                        "reading": payload,
-                        "prediction": {
-                            "failure_probability": prediction.failure_probability,
-                            "anomaly_score": prediction.anomaly_score,
-                            "rul_cycles": prediction.rul_cycles,
-                            "status": prediction.status.value,
-                            "ts": prediction.ts.isoformat(),
-                        },
-                    }
-                )
-        finally:
-            db.close()
+            except Exception:
+                db.rollback()
+                logger.exception("simulator: failed to tick machine %s", machine.id)
+                continue
+            await manager.broadcast(_tick_message(machine, payload, prediction))
+            ok += 1
+    finally:
+        db.close()
+    return ok
+
+
+async def simulator_loop() -> None:
+    """Background task for the app's lifetime.
+
+    Nothing inside the loop body is allowed to end the task: before, a single
+    uncaught exception (a missing data file, a DB hiccup, a race in
+    `broadcast`) killed it silently and the dashboard stopped updating until
+    the process was restarted. Only cancellation (app shutdown) stops it.
+    """
+    registry = get_registry()
+    while True:
+        await asyncio.sleep(settings.simulator_interval_seconds)
+        if not manager.has_connections:
+            continue  # nothing to score for; nobody is watching
+        try:
+            await run_simulator_tick(registry)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("simulator: tick failed; retrying next interval")
 
 
 @router.websocket("/ws/live")
@@ -121,4 +164,6 @@ async def live_feed(websocket: WebSocket) -> None:
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)
