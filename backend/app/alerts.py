@@ -60,7 +60,7 @@ def maybe_create_alerts(db: Session, machine: Machine, prediction: Prediction) -
     """Create any alerts this prediction newly warrants. Does not commit."""
     created: list[Alert] = []
 
-    if prediction.status == HealthStatus.NORMAL:
+    if prediction.status in (HealthStatus.NORMAL, HealthStatus.UNKNOWN):
         return created
 
     severity = (

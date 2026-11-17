@@ -2,7 +2,9 @@
 // small enough surface that a generator would be more ceremony than value.
 
 export type MachineType = "milling" | "turbofan";
-export type HealthStatus = "normal" | "warning" | "critical";
+// "unknown": scored, but the model had too little data to judge (e.g. a
+// turbofan engine still filling its 30-cycle window). Not the same as healthy.
+export type HealthStatus = "unknown" | "normal" | "warning" | "critical";
 export type AlertSeverity = "warning" | "critical";
 export type AlertKind = "failure_probability" | "anomaly_score" | "rul";
 

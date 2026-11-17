@@ -41,15 +41,19 @@ def status_for_rul(rul_cycles: float, rul_cap: int) -> str:
 def score_turbofan_window(readings: list[dict], bundle: RulModelBundle) -> dict:
     """Score the most recent `bundle.window` cycles of one turbofan engine.
 
-    `readings` must be ordered oldest-to-newest. Returns `rul_cycles=None`
-    if fewer than `bundle.window` cycles are available -- the LSTM has no
-    defined behaviour on a shorter sequence, so "not enough history yet" is
-    the honest answer, not a padded guess.
+    `readings` must be ordered oldest-to-newest and belong to one run of one
+    engine (see `app.scoring.current_run_readings`). Returns
+    `rul_cycles=None` and status "unknown" if fewer than `bundle.window`
+    cycles are available -- the LSTM has no defined behaviour on a shorter
+    sequence, so "not enough history yet" is the honest answer, not a padded
+    guess.
     """
     if len(readings) < bundle.window:
         return {
             "rul_cycles": None,
-            "status": "normal",
+            # Not "normal": with no prediction there is no evidence either way,
+            # and a green badge would claim health we haven't measured.
+            "status": "unknown",
             "explanation": {
                 "note": f"insufficient history: {len(readings)}/{bundle.window} cycles observed"
             },

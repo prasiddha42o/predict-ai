@@ -21,6 +21,10 @@ from app.db import Base
 
 
 class HealthStatus(str, enum.Enum):
+    #: Scored, but the model has too little data to judge yet (e.g. a turbofan
+    #: engine with fewer cycles than the RUL model's window). Distinct from
+    #: NORMAL on purpose: "no evidence yet" is not "healthy".
+    UNKNOWN = "unknown"
     NORMAL = "normal"
     WARNING = "warning"
     CRITICAL = "critical"

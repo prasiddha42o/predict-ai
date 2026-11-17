@@ -55,7 +55,9 @@ export default function DashboardPage() {
   }, [machines, ticksByMachine]);
 
   const counts = useMemo(() => {
-    const base: Record<HealthStatus | "unknown", number> = {
+    // "unknown" collects both never-scored machines (null) and machines whose
+    // model didn't have enough data yet -- neither counts as healthy.
+    const base: Record<HealthStatus, number> = {
       normal: 0,
       warning: 0,
       critical: 0,
@@ -89,11 +91,12 @@ export default function DashboardPage() {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <StatTile label="Machines" value={merged?.length ?? "—"} />
         <StatTile label="Healthy" value={counts.normal} tone="good" />
         <StatTile label="Warning" value={counts.warning} tone="warning" />
         <StatTile label="Critical" value={counts.critical} tone="critical" />
+        <StatTile label="No data yet" value={counts.unknown} />
       </div>
 
       <section className="flex flex-col gap-2">

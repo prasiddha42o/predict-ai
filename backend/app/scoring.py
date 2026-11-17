@@ -17,6 +17,36 @@ from app.ml.registry import ModelRegistry
 from app.models import HealthStatus, Machine, MachineType, Prediction, SensorReading
 
 
+def current_run_readings(db: Session, machine_id: int, window: int) -> list[SensorReading]:
+    """The newest readings of a turbofan engine's *current run*, oldest first.
+
+    At most `window` rows are read -- never the machine's whole history, which
+    grows without bound. Within one run an engine's cycle counter only
+    increases; a cycle that is not greater than the one before it means a new
+    run started (the simulator looped back to cycle 1, the process restarted
+    and replayed from the beginning, or the engine was overhauled). Readings
+    from the previous run must not leak into the window, so the result is cut
+    at the last such reset.
+
+    Ordered by insertion (`id`), not by `cycle`: sorting by cycle interleaves
+    runs (two "cycle 186" rows from different runs sit next to each other) and
+    froze the prediction on the end of the first run forever.
+    """
+    rows = db.scalars(
+        select(SensorReading)
+        .where(SensorReading.machine_id == machine_id)
+        .order_by(SensorReading.id.desc())
+        .limit(window)
+    ).all()
+    rows = list(reversed(rows))
+    start = 0
+    for i in range(1, len(rows)):
+        prev, cur = rows[i - 1].cycle, rows[i].cycle
+        if prev is None or cur is None or cur <= prev:
+            start = i
+    return rows[start:]
+
+
 def score_and_store(
     db: Session,
     machine: Machine,
@@ -31,12 +61,9 @@ def score_and_store(
     if machine.machine_type == MachineType.MILLING:
         result = score_milling_reading(payload, registry)
     else:
-        history = db.scalars(
-            select(SensorReading)
-            .where(SensorReading.machine_id == machine.id)
-            .order_by(SensorReading.cycle)
-        ).all()
-        result = score_turbofan_window([r.payload for r in history], registry.rul_model)
+        bundle = registry.rul_model
+        history = current_run_readings(db, machine.id, bundle.window)
+        result = score_turbofan_window([r.payload for r in history], bundle)
 
     prediction = Prediction(
         machine_id=machine.id,
