@@ -5,9 +5,22 @@ failure probability for an hour should produce one alert a technician can act
 on, not one per sensor tick. The rule is simple -- if there is already an
 unacknowledged alert of the same (machine, kind), don't create another one.
 Acknowledging closes the episode and lets the next crossing raise a fresh one.
+
+Two exceptions keep that deduplication from hiding anything:
+
+* **Escalation.** If the open alert is a WARNING and the situation is now
+  CRITICAL (an engine's RUL dropping from 40 to 5 cycles), the open alert is
+  escalated in place -- severity, message and timestamp updated -- rather than
+  the critical reading being swallowed by the earlier warning.
+* **Anomaly alerts need an anomaly.** They fire only when the Isolation Forest
+  or the autoencoder actually crossed its own threshold. A reading can be
+  CRITICAL purely on failure probability while both detectors see nothing
+  unusual; that must not produce an "unusual sensor pattern" alert.
 """
 
 from __future__ import annotations
+
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -41,73 +54,136 @@ def _failure_recommended_action(explanation: dict | None) -> str:
     return _FAILURE_FEATURE_ACTIONS.get(top_feature, _DEFAULT_ACTION)
 
 
-def _has_open_alert(db: Session, machine_id: int, kind: AlertKind) -> bool:
-    return (
-        db.scalar(
-            select(Alert.id)
-            .where(
-                Alert.machine_id == machine_id,
-                Alert.kind == kind,
-                Alert.acknowledged.is_(False),
-            )
-            .limit(1)
+_SEVERITY_RANK = {AlertSeverity.WARNING: 1, AlertSeverity.CRITICAL: 2}
+
+
+def _open_alert(db: Session, machine_id: int, kind: AlertKind) -> Alert | None:
+    return db.scalar(
+        select(Alert)
+        .where(
+            Alert.machine_id == machine_id,
+            Alert.kind == kind,
+            Alert.acknowledged.is_(False),
         )
-        is not None
+        .order_by(Alert.ts.desc())
+        .limit(1)
     )
+
+
+def _raise_or_escalate(
+    db: Session,
+    machine: Machine,
+    kind: AlertKind,
+    severity: AlertSeverity,
+    message: str,
+    recommended_action: str,
+) -> Alert | None:
+    """Create a new alert, escalate an open lower-severity one, or do nothing.
+
+    Returns the alert that was created or escalated, or None if an open alert
+    of the same kind and at least this severity already covers it.
+    """
+    existing = _open_alert(db, machine.id, kind)
+    if existing is None:
+        alert = Alert(
+            machine_id=machine.id,
+            severity=severity,
+            kind=kind,
+            message=message,
+            recommended_action=recommended_action,
+        )
+        db.add(alert)
+        return alert
+    if _SEVERITY_RANK[severity] > _SEVERITY_RANK[existing.severity]:
+        existing.severity = severity
+        existing.message = message
+        existing.recommended_action = recommended_action
+        existing.ts = datetime.utcnow()
+        return existing
+    return None
+
+
+#: (score key, threshold key, display name) for each anomaly detector whose
+#: result the milling explanation records.
+_ANOMALY_DETECTORS = [
+    ("isoforest_score", "isoforest_threshold", "Isolation Forest"),
+    ("autoencoder_score", "autoencoder_threshold", "autoencoder"),
+]
+
+
+def anomaly_detectors_flagged(explanation: dict | None) -> list[tuple[str, float, float]]:
+    """Which anomaly detectors crossed their threshold: [(name, score, threshold)]."""
+    explanation = explanation or {}
+    flagged = []
+    for score_key, threshold_key, name in _ANOMALY_DETECTORS:
+        score, threshold = explanation.get(score_key), explanation.get(threshold_key)
+        if score is not None and threshold is not None and score > threshold:
+            flagged.append((name, float(score), float(threshold)))
+    return flagged
 
 
 def maybe_create_alerts(db: Session, machine: Machine, prediction: Prediction) -> list[Alert]:
-    """Create any alerts this prediction newly warrants. Does not commit."""
-    created: list[Alert] = []
+    """Create or escalate any alerts this prediction warrants. Does not commit."""
+    changed: list[Alert] = []
 
     if prediction.status in (HealthStatus.NORMAL, HealthStatus.UNKNOWN):
-        return created
+        return changed
 
-    severity = (
-        AlertSeverity.CRITICAL if prediction.status == HealthStatus.CRITICAL else AlertSeverity.WARNING
-    )
+    def add(alert: Alert | None) -> None:
+        if alert is not None:
+            changed.append(alert)
 
+    # Milling: the classifier predicted a failure. Always critical.
     if prediction.failure_probability is not None and prediction.status == HealthStatus.CRITICAL:
-        if not _has_open_alert(db, machine.id, AlertKind.FAILURE_PROBABILITY):
-            created.append(
-                Alert(
-                    machine_id=machine.id,
-                    severity=severity,
-                    kind=AlertKind.FAILURE_PROBABILITY,
-                    message=(
-                        f"Failure probability has reached "
-                        f"{prediction.failure_probability * 100:.0f}%."
-                    ),
-                    recommended_action=_failure_recommended_action(prediction.explanation),
-                )
+        add(
+            _raise_or_escalate(
+                db,
+                machine,
+                AlertKind.FAILURE_PROBABILITY,
+                AlertSeverity.CRITICAL,
+                f"Failure probability has reached {prediction.failure_probability * 100:.0f}%.",
+                _failure_recommended_action(prediction.explanation),
             )
+        )
 
-    if prediction.anomaly_score is not None and prediction.status != HealthStatus.NORMAL:
-        if not _has_open_alert(db, machine.id, AlertKind.ANOMALY_SCORE):
-            signals = (prediction.explanation or {}).get("anomaly_signals") or []
-            created.append(
-                Alert(
-                    machine_id=machine.id,
-                    severity=severity,
-                    kind=AlertKind.ANOMALY_SCORE,
-                    message=f"Anomaly score {prediction.anomaly_score:.2f} — unusual sensor pattern.",
-                    recommended_action=(
-                        f"Inspect: {', '.join(signals[:3])}." if signals else _DEFAULT_ACTION
-                    ),
-                )
+    # Milling: an anomaly detector actually fired. A warning on its own -- it
+    # means "unlike normal operation", not "about to fail".
+    flagged = anomaly_detectors_flagged(prediction.explanation)
+    if flagged:
+        signals = (prediction.explanation or {}).get("anomaly_signals") or []
+        detail = " and ".join(
+            f"{name} ({score:.3g} vs threshold {threshold:.3g})" for name, score, threshold in flagged
+        )
+        add(
+            _raise_or_escalate(
+                db,
+                machine,
+                AlertKind.ANOMALY_SCORE,
+                AlertSeverity.WARNING,
+                f"Unusual sensor pattern flagged by {detail}.",
+                f"Inspect: {', '.join(signals[:3])}." if signals else _DEFAULT_ACTION,
             )
+        )
 
-    if prediction.rul_cycles is not None and prediction.status != HealthStatus.NORMAL:
-        if not _has_open_alert(db, machine.id, AlertKind.RUL):
-            created.append(
-                Alert(
-                    machine_id=machine.id,
-                    severity=severity,
-                    kind=AlertKind.RUL,
-                    message=f"Estimated remaining useful life: {prediction.rul_cycles:.0f} cycles.",
-                    recommended_action="Schedule maintenance inspection.",
-                )
+    # Turbofan: remaining useful life. Severity follows the RUL band, so a
+    # warning escalates to critical as the engine approaches failure.
+    if prediction.rul_cycles is not None:
+        severity = (
+            AlertSeverity.CRITICAL
+            if prediction.status == HealthStatus.CRITICAL
+            else AlertSeverity.WARNING
+        )
+        add(
+            _raise_or_escalate(
+                db,
+                machine,
+                AlertKind.RUL,
+                severity,
+                f"Estimated remaining useful life: {prediction.rul_cycles:.0f} cycles.",
+                "Remove from service and inspect."
+                if severity == AlertSeverity.CRITICAL
+                else "Schedule maintenance inspection.",
             )
+        )
 
-    db.add_all(created)
-    return created
+    return changed
