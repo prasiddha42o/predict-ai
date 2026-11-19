@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -63,6 +64,9 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 _sim_states: dict[int, Any] = {}
+
+#: When the simulator last completed a tick (UTC), for the readiness probe.
+last_tick_at: datetime | None = None
 
 
 def _get_sim_state(machine: Machine):
@@ -132,6 +136,8 @@ async def run_simulator_tick(registry) -> int:
             ok += 1
     finally:
         db.close()
+    global last_tick_at
+    last_tick_at = datetime.now(timezone.utc)
     return ok
 
 

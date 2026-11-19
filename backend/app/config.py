@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./predictai.db"
     simulator_interval_seconds: float = 3.0
     frontend_origin: str = "http://localhost:3000"
+    #: Shared secret for the ingestion endpoints (see app/security.py).
+    #: Unset = no check, for local development.
+    api_key: str | None = None
 
 
 @lru_cache

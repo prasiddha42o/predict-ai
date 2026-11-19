@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import MaintenanceRecord
+from app.models import Machine, MaintenanceRecord
 from app.schemas import MaintenanceRecordIn, MaintenanceRecordOut
 
 router = APIRouter(prefix="/maintenance", tags=["maintenance"])
@@ -34,6 +34,10 @@ def list_maintenance(
 def create_maintenance(
     payload: MaintenanceRecordIn, db: Session = Depends(get_db)
 ) -> MaintenanceRecord:
+    # SQLite doesn't enforce foreign keys by default (so an orphan record was
+    # silently saved) and PostgreSQL does (so it was a 500). Check explicitly.
+    if db.get(Machine, payload.machine_id) is None:
+        raise HTTPException(422, f"machine {payload.machine_id} does not exist")
     record = MaintenanceRecord(**payload.model_dump())
     db.add(record)
     db.commit()

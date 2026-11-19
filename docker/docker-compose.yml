@@ -22,6 +22,8 @@ services:
       DATABASE_URL: postgresql://predictai:predictai@db:5432/predictai
       FRONTEND_ORIGIN: http://localhost:3000
       SIMULATOR_INTERVAL_SECONDS: "3"
+      # Protects POST /machines and POST /machines/{id}/score. Empty = off.
+      API_KEY: ${API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:

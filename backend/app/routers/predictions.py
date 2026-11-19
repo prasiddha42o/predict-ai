@@ -18,6 +18,7 @@ from app.ml.registry import ModelRegistry, get_registry
 from app.models import Machine, MachineType, Prediction
 from app.schemas import MillingReadingIn, PredictionOut, TurbofanReadingIn
 from app.scoring import score_and_store
+from app.security import require_api_key
 
 router = APIRouter(tags=["predictions"])
 
@@ -36,7 +37,27 @@ def _flatten_turbofan(reading: TurbofanReadingIn) -> dict:
     }
 
 
-@router.post("/machines/{machine_id}/score", response_model=PredictionOut, status_code=201)
+def _milling_quality_type(machine: Machine, reading_type: str | None) -> str:
+    """The quality tier to score with: the machine's own, which a reading may not contradict."""
+    if reading_type is None:
+        if machine.quality_type is None:
+            raise HTTPException(422, "reading has no `type` and the machine has no quality_type")
+        return machine.quality_type
+    if machine.quality_type is not None and reading_type != machine.quality_type:
+        raise HTTPException(
+            422,
+            f"reading type {reading_type!r} contradicts machine quality_type "
+            f"{machine.quality_type!r}",
+        )
+    return reading_type
+
+
+@router.post(
+    "/machines/{machine_id}/score",
+    response_model=PredictionOut,
+    status_code=201,
+    dependencies=[Depends(require_api_key)],
+)
 def score_reading(
     machine_id: int,
     body: dict,
@@ -52,11 +73,17 @@ def score_reading(
             parsed = MillingReadingIn.model_validate(body)
             payload = parsed.model_dump()
             cycle = None
+            payload["type"] = _milling_quality_type(machine, parsed.type)
         else:
             parsed = TurbofanReadingIn.model_validate(body)
             payload = _flatten_turbofan(parsed)
             cycle = parsed.cycle
     except ValidationError as exc:
-        raise HTTPException(422, exc.errors()) from exc
+        # Without input/ctx: the rejected input may be NaN and the ctx may hold
+        # an exception object, neither of which can be serialised to JSON --
+        # the 422 would otherwise turn into a 500.
+        raise HTTPException(
+            422, exc.errors(include_url=False, include_context=False, include_input=False)
+        ) from exc
 
     return score_and_store(db, machine, payload, cycle, registry)
