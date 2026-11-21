@@ -17,7 +17,8 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal
+from app.migrations import upgrade_database
 from app.models import MaintenanceRecord, Machine, MachineType
 
 MILLING_QUALITY_MIX = ["L"] * 9 + ["M"] * 6 + ["H"] * 3  # matches AI4I's own 6:3:1-ish tiering
@@ -32,7 +33,7 @@ _MAINTENANCE_SAMPLE = [
 
 
 def seed() -> None:
-    Base.metadata.create_all(bind=engine)
+    upgrade_database()
     db = SessionLocal()
     try:
         if db.scalar(select(Machine.id).limit(1)) is not None:

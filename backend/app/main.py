@@ -11,8 +11,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import get_settings
-from app.db import Base, engine
-from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.db import engine
+from app.migrations import upgrade_database
 from app import ws
 from app.ml.registry import get_registry
 from app.routers import alerts, machines, maintenance, predictions
@@ -23,9 +23,10 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Convenience for local/SQLite dev only -- `alembic upgrade head` is the
-    # real migration path (see docker-compose's backend entrypoint).
-    Base.metadata.create_all(bind=engine)
+    # Alembic is the only schema path (see app/migrations.py). Idempotent:
+    # a no-op when the database is already at head.
+    if settings.run_migrations_on_startup:
+        upgrade_database()
     task = asyncio.create_task(simulator_loop())
     app.state.simulator_task = task
     try:

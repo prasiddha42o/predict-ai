@@ -12,12 +12,58 @@ field.
 from __future__ import annotations
 
 import enum
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    TypeDecorator,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+
+def utcnow() -> datetime:
+    """Timezone-aware current time in UTC. The only clock the app uses."""
+    return datetime.now(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores UTC as a naive timestamp; always hands back an *aware* UTC datetime.
+
+    Plain `DateTime` round-trips naive datetimes, which serialise to JSON with
+    no offset ("2026-12-03T06:47:06"). Browsers parse that as *local* time, so
+    every timestamp on the dashboard was off by the viewer's UTC offset. With
+    this type the API always emits "+00:00".
+
+    The column stays `TIMESTAMP WITHOUT TIME ZONE` (SQLite has no tz-aware
+    type anyway), so existing rows -- written with `datetime.utcnow()`, i.e.
+    naive UTC -- are read back correctly and no data migration is needed.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("naive datetime: use app.models.utcnow() / an aware datetime")
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc)
 
 
 class HealthStatus(str, enum.Enum):
@@ -54,7 +100,7 @@ class Machine(Base):
     machine_type: Mapped[MachineType] = mapped_column(Enum(MachineType))
     #: AI4I quality variant (L/M/H), only meaningful for milling machines.
     quality_type: Mapped[str | None] = mapped_column(String(1), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     readings: Mapped[list["SensorReading"]] = relationship(
         back_populates="machine", cascade="all, delete-orphan"
@@ -80,10 +126,12 @@ class SensorReading(Base):
     """
 
     __tablename__ = "sensor_readings"
+    #: "Latest N readings of machine X" (charts, the RUL window).
+    __table_args__ = (Index("ix_sensor_readings_machine_id_id", "machine_id", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"))
-    ts: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    ts: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     cycle: Mapped[int | None] = mapped_column(nullable=True)
     payload: Mapped[dict] = mapped_column(JSON)
 
@@ -96,13 +144,15 @@ class Prediction(Base):
     """
 
     __tablename__ = "predictions"
+    #: "Latest prediction(s) of machine X" (fleet list, detail page).
+    __table_args__ = (Index("ix_predictions_machine_id_id", "machine_id", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"))
     reading_id: Mapped[int | None] = mapped_column(
         ForeignKey("sensor_readings.id"), nullable=True
     )
-    ts: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    ts: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
     # Milling machines
     failure_probability: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -122,10 +172,14 @@ class Prediction(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
+    #: "Open alert of this kind for machine X" -- checked on every scored reading.
+    __table_args__ = (
+        Index("ix_alerts_machine_id_kind_acknowledged", "machine_id", "kind", "acknowledged"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"))
-    ts: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    ts: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     severity: Mapped[AlertSeverity] = mapped_column(Enum(AlertSeverity))
     kind: Mapped[AlertKind] = mapped_column(Enum(AlertKind))
     message: Mapped[str] = mapped_column(Text)
@@ -145,6 +199,7 @@ class MaintenanceRecord(Base):
     """
 
     __tablename__ = "maintenance_records"
+    __table_args__ = (Index("ix_maintenance_records_machine_id", "machine_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id"))
@@ -154,6 +209,6 @@ class MaintenanceRecord(Base):
     parts_replaced: Mapped[str | None] = mapped_column(Text, nullable=True)
     technician: Mapped[str] = mapped_column(String(120))
     cost: Mapped[float] = mapped_column(Float)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     machine: Mapped[Machine] = relationship(back_populates="maintenance_records")

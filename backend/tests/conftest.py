@@ -28,6 +28,10 @@ sys.path.insert(0, str(BACKEND_DIR))
 _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="predictai-tests-"))
 TEST_DATABASE_URL = f"sqlite:///{_TEST_DB_DIR / 'test.db'}"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+# Each test rebuilds the schema itself (drop_all/create_all below) -- far
+# faster than replaying migrations per test. test_migrations.py checks that
+# the migrations produce the same schema as the models.
+os.environ["RUN_MIGRATIONS_ON_STARTUP"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -27,6 +27,7 @@ WORKDIR /app/backend
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
 
-# Migrate, then serve. `alembic upgrade head` is idempotent -- safe on every
-# container start, not just the first one.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# The app migrates the database itself on startup (app/migrations.py: the
+# same `alembic upgrade head`, plus adopting databases created before Alembic
+# was the only schema path). Idempotent -- safe on every container start.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

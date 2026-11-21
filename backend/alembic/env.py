@@ -19,10 +19,11 @@ from app import models  # noqa: E402,F401  (registers tables on Base.metadata)
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Interpret the config file for Python logging -- only when run from the
+# alembic CLI. When the app runs migrations at startup (app/migrations.py) it
+# sets configure_logger=False so the server's own logging is left alone.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

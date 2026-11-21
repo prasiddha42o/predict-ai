@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     #: Shared secret for the ingestion endpoints (see app/security.py).
     #: Unset = no check, for local development.
     api_key: str | None = None
+    #: Run `alembic upgrade head` when the app starts. The test suite turns
+    #: this off and builds its schema directly.
+    run_migrations_on_startup: bool = True
 
 
 @lru_cache

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, aliased
 
 from app.db import get_db
 from app.models import Machine, Prediction, SensorReading
@@ -19,33 +19,38 @@ MAX_LIMIT = 1000
 Limit = Query(100, ge=1, le=MAX_LIMIT, description=f"rows to return, 1-{MAX_LIMIT}")
 
 
-def _latest_prediction(db: Session, machine_id: int) -> Prediction | None:
-    return db.scalar(
-        select(Prediction)
-        .where(Prediction.machine_id == machine_id)
-        .order_by(Prediction.ts.desc())
-        .limit(1)
-    )
-
-
 @router.get("", response_model=list[MachineSummary])
 def list_machines(db: Session = Depends(get_db)) -> list[MachineSummary]:
-    """Every machine, with its latest known status -- backs the fleet dashboard tiles."""
-    machines = db.scalars(select(Machine).order_by(Machine.id)).all()
-    out = []
-    for m in machines:
-        latest = _latest_prediction(db, m.id)
-        out.append(
-            MachineSummary(
-                **MachineOut.model_validate(m).model_dump(),
-                latest_status=latest.status if latest else None,
-                latest_failure_probability=latest.failure_probability if latest else None,
-                latest_anomaly_score=latest.anomaly_score if latest else None,
-                latest_rul_cycles=latest.rul_cycles if latest else None,
-                latest_prediction_ts=latest.ts if latest else None,
-            )
+    """Every machine, with its latest known status -- backs the fleet dashboard tiles.
+
+    One query for the whole fleet: each machine outer-joined to its newest
+    prediction (highest id, which is insertion order). It used to run one
+    extra query per machine.
+    """
+    latest_ids = (
+        select(func.max(Prediction.id).label("id"))
+        .group_by(Prediction.machine_id)
+        .subquery()
+    )
+    latest = aliased(Prediction, select(Prediction).join(
+        latest_ids, Prediction.id == latest_ids.c.id
+    ).subquery())
+    rows = db.execute(
+        select(Machine, latest)
+        .outerjoin(latest, latest.machine_id == Machine.id)
+        .order_by(Machine.id)
+    ).all()
+    return [
+        MachineSummary(
+            **MachineOut.model_validate(m).model_dump(),
+            latest_status=p.status if p else None,
+            latest_failure_probability=p.failure_probability if p else None,
+            latest_anomaly_score=p.anomaly_score if p else None,
+            latest_rul_cycles=p.rul_cycles if p else None,
+            latest_prediction_ts=p.ts if p else None,
         )
-    return out
+        for m, p in rows
+    ]
 
 
 @router.post(
@@ -81,7 +86,7 @@ def get_machine_readings(
     rows = db.scalars(
         select(SensorReading)
         .where(SensorReading.machine_id == machine_id)
-        .order_by(SensorReading.ts.desc())
+        .order_by(SensorReading.id.desc())
         .limit(limit)
     ).all()
     return list(reversed(rows))
@@ -95,7 +100,7 @@ def get_machine_predictions(
     rows = db.scalars(
         select(Prediction)
         .where(Prediction.machine_id == machine_id)
-        .order_by(Prediction.ts.desc())
+        .order_by(Prediction.id.desc())
         .limit(limit)
     ).all()
     return list(reversed(rows))

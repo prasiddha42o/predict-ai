@@ -20,12 +20,10 @@ Two exceptions keep that deduplication from hiding anything:
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertKind, AlertSeverity, HealthStatus, Machine, Prediction
+from app.models import Alert, AlertKind, AlertSeverity, HealthStatus, Machine, Prediction, utcnow
 
 #: Top SHAP-attributed feature -> what a technician should actually go check.
 #: Grounded in the failure physics notebook 02 established, not guesses:
@@ -98,7 +96,7 @@ def _raise_or_escalate(
         existing.severity = severity
         existing.message = message
         existing.recommended_action = recommended_action
-        existing.ts = datetime.utcnow()
+        existing.ts = utcnow()
         return existing
     return None
 
