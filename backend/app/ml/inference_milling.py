@@ -10,9 +10,10 @@ against, not a reimplementation of it.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pandas as pd
-import shap
 
 from app.ml.registry import ModelRegistry
 from ml.preprocessing.tabular import to_model_matrix
@@ -26,8 +27,7 @@ def _shap_contributions(bundle, X: pd.DataFrame) -> list[dict]:
     feature's share of the decision, signed by whether it pushed the
     prediction up or down.
     """
-    explainer = shap.TreeExplainer(bundle.model)
-    raw = explainer.shap_values(X)
+    raw = bundle.explainer.shap_values(X)
     values = np.asarray(raw)[0] if np.ndim(raw) == 2 else np.asarray(raw)
     total = float(np.abs(values).sum()) or 1.0
     contributions = [
@@ -45,12 +45,24 @@ def _autoencoder_signals(bundle, X: pd.DataFrame, top_n: int = 3) -> list[str]:
     return [X.columns[i] for i in order]
 
 
+#: Scoring now runs on worker threads (REST handlers in FastAPI's threadpool,
+#: the simulator via `asyncio.to_thread`). The shared model objects and the
+#: SHAP explainer aren't documented as thread-safe, so one reading is scored
+#: at a time. At ~10 ms a reading that is far from a bottleneck.
+_INFERENCE_LOCK = threading.Lock()
+
+
 def score_milling_reading(reading: dict, registry: ModelRegistry) -> dict:
     """Score one milling-machine reading against all three AI4I models.
 
     `reading` has the raw AI4I fields: air_temp_k, process_temp_k,
     rotational_speed_rpm, torque_nm, tool_wear_min, type.
     """
+    with _INFERENCE_LOCK:
+        return _score_milling_reading(reading, registry)
+
+
+def _score_milling_reading(reading: dict, registry: ModelRegistry) -> dict:
     df = pd.DataFrame([reading])
 
     fc = registry.failure_classifier

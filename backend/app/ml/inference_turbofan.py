@@ -10,6 +10,8 @@ place, so there is nothing to filter out here.
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pandas as pd
 import torch
@@ -24,6 +26,10 @@ CRITICAL_RUL_CYCLES = 20
 #: started but is not yet obvious (MAE peaks here). Surfaced as a warning,
 #: not a number to trust to the cycle.
 WARNING_RUL_CYCLES = 50
+
+
+#: See inference_milling._INFERENCE_LOCK: one forward pass at a time.
+_INFERENCE_LOCK = threading.Lock()
 
 
 def status_for_rul(rul_cycles: float, rul_cap: int) -> str:
@@ -63,7 +69,7 @@ def score_turbofan_window(readings: list[dict], bundle: RulModelBundle) -> dict:
     raw = pd.DataFrame([{f: r[f] for f in bundle.features} for r in window])
     scaled = bundle.scaler.transform(raw)
 
-    with torch.no_grad():
+    with _INFERENCE_LOCK, torch.no_grad():
         x = torch.tensor(scaled, dtype=torch.float32).unsqueeze(0)
         pred = bundle.model(x).item()
     rul_cycles = float(np.clip(pred, 0, bundle.rul_cap))

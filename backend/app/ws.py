@@ -112,15 +112,20 @@ def _tick_message(machine: Machine, payload: dict, prediction) -> dict:
     }
 
 
-async def run_simulator_tick(registry) -> int:
-    """Tick, score and broadcast every machine once. Returns how many succeeded.
+def _tick_all_machines(registry) -> list[dict]:
+    """Tick, score and store every machine once; return the messages to send.
+
+    Synchronous on purpose: database access and model inference are blocking
+    calls, so `run_simulator_tick` runs this on a worker thread. Done inline
+    in the async loop, a fleet tick (~24 readings x ~10 ms) froze the event
+    loop -- and with it every WebSocket and every async request -- each time.
 
     Each machine is isolated: an exception while simulating or scoring one
     machine is logged, its transaction rolled back, and the loop moves on to
     the next machine -- one bad machine must not freeze the whole fleet.
     """
     db = SessionLocal()
-    ok = 0
+    messages: list[dict] = []
     try:
         machines = db.scalars(select(Machine).order_by(Machine.id)).all()
         for machine in machines:
@@ -132,13 +137,20 @@ async def run_simulator_tick(registry) -> int:
                 db.rollback()
                 logger.exception("simulator: failed to tick machine %s", machine.id)
                 continue
-            await manager.broadcast(_tick_message(machine, payload, prediction))
-            ok += 1
+            messages.append(_tick_message(machine, payload, prediction))
     finally:
         db.close()
+    return messages
+
+
+async def run_simulator_tick(registry) -> int:
+    """One fleet tick: score off the event loop, then broadcast. Returns machines ticked."""
+    messages = await asyncio.to_thread(_tick_all_machines, registry)
+    for message in messages:
+        await manager.broadcast(message)
     global last_tick_at
     last_tick_at = datetime.now(timezone.utc)
-    return ok
+    return len(messages)
 
 
 async def simulator_loop() -> None:

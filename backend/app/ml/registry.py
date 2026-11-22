@@ -17,11 +17,19 @@ from typing import Any
 # xgboost MUST be imported before torch. Both bundle their own libomp.dylib on
 # macOS; if torch's copy initialises first, constructing an XGBClassifier
 # segfaults the process (no Python exception, just SIGSEGV) the moment its
-# OpenMP threadpool spins up. Reordering these two imports is the entire fix.
+# OpenMP threadpool spins up.
+#
+# Import order alone is not the whole fix, though: with both OpenMP runtimes
+# loaded, a *multi-threaded* torch forward pass after xgboost/scikit-learn
+# have run their own thread pools can deadlock (reproduced: a batched LSTM
+# call hangs forever). `torch.set_num_threads(1)` below removes torch's
+# thread pool from the picture. Inference here is one reading or one 30-cycle
+# window at a time, which gains nothing from intra-op threads anyway.
 import xgboost as xgb
 import torch
 
 import joblib
+import shap
 
 from app.config import MODELS_DIR
 from ml.training.autoencoder import SensorAutoencoder
@@ -34,6 +42,10 @@ class FailureClassifierBundle:
     features: list[str]
     threshold: float
     explainability: dict[str, Any]
+    #: Built once at load. Constructing a TreeExplainer walks every tree in
+    #: the model (~9 ms here) -- it was being rebuilt for every single
+    #: reading, which was ~45% of the time it took to score one.
+    explainer: Any = None
 
 
 @dataclass
@@ -80,6 +92,7 @@ def _load_failure_classifier() -> FailureClassifierBundle:
         features=feature_config["features"],
         threshold=meta["decision_threshold"],
         explainability=explainability,
+        explainer=shap.TreeExplainer(model),
     )
 
 
@@ -133,6 +146,7 @@ def get_registry() -> ModelRegistry:
     the first request pays the load cost (reading 4 model files + 2 scalers
     off disk), every request after that reuses the same in-memory bundle.
     """
+    torch.set_num_threads(1)  # see the import-order note at the top
     return ModelRegistry(
         failure_classifier=_load_failure_classifier(),
         anomaly_detector=_load_anomaly_detector(),
