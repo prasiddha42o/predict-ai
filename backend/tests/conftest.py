@@ -32,6 +32,8 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 # faster than replaying migrations per test. test_migrations.py checks that
 # the migrations produce the same schema as the models.
 os.environ["RUN_MIGRATIONS_ON_STARTUP"] = "false"
+# The background simulator must not write to the database while tests run.
+os.environ["SIMULATOR_RUN_WITHOUT_CLIENTS"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

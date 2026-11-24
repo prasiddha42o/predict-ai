@@ -13,18 +13,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+import random
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal
 from app.ml.registry import get_registry
-from app.models import Machine, MachineType
+from app.models import Machine, MachineType, Prediction, SensorReading, utcnow
 from app.scoring import score_and_store
-from app.simulator import MillingSimState, TurbofanSimState
+from app.simulator import MillingSimState, TurbofanSimState, life_cycles, replay_units
 
 router = APIRouter()
 settings = get_settings()
@@ -69,17 +71,39 @@ _sim_states: dict[int, Any] = {}
 last_tick_at: datetime | None = None
 
 
-def _get_sim_state(machine: Machine):
+def _turbofan_start_cycle(machine: Machine, db: Session | None, life_cycles: int) -> int:
+    """Where a turbofan replay should (re)start.
+
+    Resumes after the last cycle already stored for this machine, so a server
+    restart continues the engine's run instead of jumping back to cycle 1
+    (which would start a new run and throw away its 30-cycle window). A
+    brand-new engine starts at a staggered point in its first 60% of life, so
+    a freshly seeded fleet isn't six identical engines all at cycle 1.
+    """
+    if db is not None:
+        last_cycle = db.scalar(
+            select(SensorReading.cycle)
+            .where(SensorReading.machine_id == machine.id)
+            .order_by(SensorReading.id.desc())
+            .limit(1)
+        )
+        if last_cycle is not None:
+            return int(last_cycle)
+    return random.Random(machine.id).randint(0, int(life_cycles * 0.6))
+
+
+def _get_sim_state(machine: Machine, db: Session | None = None):
     if machine.id not in _sim_states:
         if machine.machine_type == MachineType.MILLING:
             _sim_states[machine.id] = MillingSimState(
                 quality_type=machine.quality_type or "M", seed=machine.id
             )
         else:
-            # Cycle through the 100 real FD001 test engines by machine id, so
-            # distinct turbofan machines replay distinct real trajectories.
-            unit = ((machine.id - 1) % 100) + 1
-            _sim_states[machine.id] = TurbofanSimState(unit=unit)
+            # Distinct engines replay distinct held-out run-to-failure units.
+            units = replay_units()
+            unit = units[(machine.id - 1) % len(units)]
+            start = _turbofan_start_cycle(machine, db, life_cycles(unit))
+            _sim_states[machine.id] = TurbofanSimState(unit=unit, start_cycle=start)
     return _sim_states[machine.id]
 
 
@@ -130,7 +154,7 @@ def _tick_all_machines(registry) -> list[dict]:
         machines = db.scalars(select(Machine).order_by(Machine.id)).all()
         for machine in machines:
             try:
-                state = _get_sim_state(machine)
+                state = _get_sim_state(machine, db)
                 payload, cycle = _reading_to_payload(machine, state.tick())
                 prediction = score_and_store(db, machine, payload, cycle, registry)
             except Exception:
@@ -153,6 +177,34 @@ async def run_simulator_tick(registry) -> int:
     return len(messages)
 
 
+#: Prune old history every this many ticks (~5 min at the default 3 s).
+_PRUNE_EVERY_TICKS = 100
+
+
+def prune_history(retention_hours: float) -> tuple[int, int]:
+    """Delete readings and predictions older than the retention window.
+
+    With the simulator running continuously, every machine writes a reading
+    and a prediction every few seconds -- ~57k rows/hour for the demo fleet.
+    Alerts and maintenance records are kept: they're the long-term record.
+    Returns (predictions deleted, readings deleted).
+    """
+    cutoff = utcnow() - timedelta(hours=retention_hours)
+    db = SessionLocal()
+    try:
+        preds = db.execute(delete(Prediction).where(Prediction.ts < cutoff)).rowcount
+        still_referenced = select(Prediction.reading_id).where(Prediction.reading_id.is_not(None))
+        reads = db.execute(
+            delete(SensorReading).where(
+                SensorReading.ts < cutoff, SensorReading.id.not_in(still_referenced)
+            )
+        ).rowcount
+        db.commit()
+        return preds, reads
+    finally:
+        db.close()
+
+
 async def simulator_loop() -> None:
     """Background task for the app's lifetime.
 
@@ -162,12 +214,19 @@ async def simulator_loop() -> None:
     the process was restarted. Only cancellation (app shutdown) stops it.
     """
     registry = get_registry()
+    ticks = 0
     while True:
         await asyncio.sleep(settings.simulator_interval_seconds)
-        if not manager.has_connections:
-            continue  # nothing to score for; nobody is watching
+        # Monitoring that only happens while someone has the dashboard open
+        # isn't monitoring: by default the fleet is scored (and alerts raised)
+        # whether or not a browser is connected.
+        if not settings.simulator_run_without_clients and not manager.has_connections:
+            continue
         try:
             await run_simulator_tick(registry)
+            ticks += 1
+            if ticks % _PRUNE_EVERY_TICKS == 0:
+                await asyncio.to_thread(prune_history, settings.history_retention_hours)
         except asyncio.CancelledError:
             raise
         except Exception:

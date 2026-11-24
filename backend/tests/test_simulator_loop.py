@@ -60,10 +60,10 @@ def test_one_failing_machine_does_not_stop_the_rest(client, monkeypatch):
 
     real_get = ws._get_sim_state
 
-    def flaky(machine):
+    def flaky(machine, db=None):
         if machine.id == ids[0]:
             raise FileNotFoundError("data missing for this machine")
-        return real_get(machine)
+        return real_get(machine, db)
 
     monkeypatch.setattr(ws, "_get_sim_state", flaky)
     sock = _FakeSocket()

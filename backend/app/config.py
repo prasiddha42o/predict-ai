@@ -33,6 +33,12 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./predictai.db"
     simulator_interval_seconds: float = 3.0
+    #: Keep scoring the fleet when no dashboard is connected. Off = the old
+    #: "only while someone is watching" behaviour.
+    simulator_run_without_clients: bool = True
+    #: Readings/predictions older than this are pruned (alerts and
+    #: maintenance records are kept).
+    history_retention_hours: float = 24.0
     frontend_origin: str = "http://localhost:3000"
     #: Shared secret for the ingestion endpoints (see app/security.py).
     #: Unset = no check, for local development.
