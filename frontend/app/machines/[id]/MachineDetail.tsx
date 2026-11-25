@@ -25,6 +25,15 @@ const TURBOFAN_CHARTS: { key: string; title: string; unit: string }[] = [
   { key: "sensor_4", title: "Sensor 4 (temperature)", unit: "" },
 ];
 
+// Live ticks append to these; keep only the newest so a page left open for
+// hours doesn't grow without bound (one reading per machine per tick).
+const MAX_POINTS = 200;
+
+function appendCapped<T>(prev: T[], item: T): T[] {
+  const next = [...prev, item];
+  return next.length > MAX_POINTS ? next.slice(-MAX_POINTS) : next;
+}
+
 export function MachineDetail({ id }: { id: number }) {
   const [machine, setMachine] = useState<MachineSummary | null>(null);
   const [readings, setReadings] = useState<Reading[]>([]);
@@ -50,24 +59,30 @@ export function MachineDetail({ id }: { id: number }) {
     // setState in a callback when *it* changes -- not deriving state from
     // this component's own props/render, which is what the rule actually
     // guards against.
+    // The prediction id is the server's real id, so it's stable and unique
+    // (the reading gets the negated id -- it only needs to be unique locally).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReadings((prev) => [
-      ...prev,
-      { id: -Date.now(), machine_id: id, ts: tick.prediction.ts, cycle: null, payload: tick.reading },
-    ]);
-    setPredictions((prev) => [
-      ...prev,
-      {
-        id: -Date.now(),
+    setReadings((prev) =>
+      appendCapped(prev, {
+        id: -tick.prediction.id,
+        machine_id: id,
+        ts: tick.prediction.ts,
+        cycle: tick.cycle,
+        payload: tick.reading,
+      })
+    );
+    setPredictions((prev) =>
+      appendCapped(prev, {
+        id: tick.prediction.id,
         machine_id: id,
         ts: tick.prediction.ts,
         failure_probability: tick.prediction.failure_probability,
         anomaly_score: tick.prediction.anomaly_score,
         rul_cycles: tick.prediction.rul_cycles,
         status: tick.prediction.status,
-        explanation: null,
-      },
-    ]);
+        explanation: tick.prediction.explanation,
+      })
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
 
@@ -80,7 +95,8 @@ export function MachineDetail({ id }: { id: number }) {
   const status = tick?.prediction.status ?? latest?.status ?? null;
   const tone = status === "critical" ? "critical" : status === "warning" ? "warning" : "default";
 
-  const chartSpecs = machine?.machine_type === "turbofan" ? TURBOFAN_CHARTS : MILLING_CHARTS;
+  const isTurbofan = machine?.machine_type === "turbofan";
+  const chartSpecs = isTurbofan ? TURBOFAN_CHARTS : MILLING_CHARTS;
   const chartData = useMemo(
     () =>
       chartSpecs.map((spec) => ({
@@ -88,12 +104,16 @@ export function MachineDetail({ id }: { id: number }) {
         points: readings
           .filter((r) => typeof r.payload[spec.key] === "number")
           .map((r) => ({
-            ts: new Date(r.ts).toLocaleTimeString(),
+            // Engines degrade per operating cycle, not per wall-clock second.
+            ts:
+              isTurbofan && r.cycle != null
+                ? `cycle ${r.cycle}`
+                : new Date(r.ts).toLocaleTimeString(),
             value: r.payload[spec.key] as number,
           }))
           .slice(-60),
       })),
-    [readings, chartSpecs]
+    [readings, chartSpecs, isTurbofan]
   );
 
   if (error) {

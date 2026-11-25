@@ -188,6 +188,10 @@ class Alert(Base):
 
     machine: Mapped[Machine] = relationship(back_populates="alerts")
 
+    @property
+    def machine_name(self) -> str:
+        return self.machine.name
+
 
 class MaintenanceRecord(Base):
     """Manually logged maintenance history -- section 20 of the PRD.

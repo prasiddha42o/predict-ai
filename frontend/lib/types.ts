@@ -64,6 +64,7 @@ export interface Reading {
 export interface Alert {
   id: number;
   machine_id: number;
+  machine_name: string;
   ts: string;
   severity: AlertSeverity;
   kind: AlertKind;
@@ -100,11 +101,14 @@ export interface LiveTick {
   machine_name: string;
   machine_type: MachineType;
   reading: Record<string, number | string>;
+  cycle: number | null;
   prediction: {
+    id: number;
     failure_probability: number | null;
     anomaly_score: number | null;
     rul_cycles: number | null;
     status: HealthStatus;
     ts: string;
+    explanation: PredictionExplanation | null;
   };
 }

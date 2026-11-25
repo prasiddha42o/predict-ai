@@ -16,7 +16,10 @@ export default function MaintenancePage() {
   }
 
   useEffect(() => {
-    api.listMachines().then(setMachines).catch(() => {});
+    api
+      .listMachines()
+      .then(setMachines)
+      .catch((err) => setError(`Could not load machines: ${String(err)}`));
     refresh();
   }, []);
 
@@ -26,7 +29,13 @@ export default function MaintenancePage() {
   }
 
   async function handleDelete(id: number) {
-    await api.deleteMaintenance(id);
+    if (!window.confirm("Delete this maintenance record? This cannot be undone.")) return;
+    try {
+      await api.deleteMaintenance(id);
+      setError(null);
+    } catch (err) {
+      setError(`Could not delete record: ${String(err)}`);
+    }
     refresh();
   }
 

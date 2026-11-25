@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db
 from app.models import Alert
@@ -17,7 +17,8 @@ router = APIRouter(prefix="/alerts", tags=["alerts"])
 def list_alerts(
     unacknowledged_only: bool = False, db: Session = Depends(get_db)
 ) -> list[Alert]:
-    stmt = select(Alert).order_by(Alert.ts.desc())
+    # joinedload: machine_name comes along in the same query, not one per alert.
+    stmt = select(Alert).options(joinedload(Alert.machine)).order_by(Alert.ts.desc())
     if unacknowledged_only:
         stmt = stmt.where(Alert.acknowledged.is_(False))
     return list(db.scalars(stmt).all())

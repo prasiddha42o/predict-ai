@@ -33,7 +33,12 @@ export default function DashboardPage() {
   }, []);
 
   async function handleAcknowledge(id: number) {
-    await api.acknowledgeAlert(id);
+    try {
+      await api.acknowledgeAlert(id);
+      setError(null);
+    } catch (err) {
+      setError(`Could not acknowledge alert: ${err instanceof Error ? err.message : String(err)}`);
+    }
     refreshAlerts();
   }
 

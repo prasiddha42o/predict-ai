@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { Alert, AlertSeverity } from "@/lib/types";
 
 const SEVERITY_CONFIG: Record<AlertSeverity, { icon: string; dot: string }> = {
@@ -33,10 +34,16 @@ export function AlertsPanel({
           >
             <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${cfg.dot}`} aria-hidden />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                   {cfg.icon} {alert.severity}
                 </span>
+                <Link
+                  href={`/machines/${alert.machine_id}`}
+                  className="text-sm font-medium text-foreground hover:underline"
+                >
+                  {alert.machine_name}
+                </Link>
                 <span className="text-xs text-ink-muted">
                   {new Date(alert.ts).toLocaleString()}
                 </span>

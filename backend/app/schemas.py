@@ -166,6 +166,8 @@ class AlertOut(BaseModel):
 
     id: int
     machine_id: int
+    #: So the dashboard can say *which* machine an alert is about.
+    machine_name: str
     ts: datetime
     severity: AlertSeverity
     kind: AlertKind

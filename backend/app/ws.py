@@ -120,18 +120,24 @@ def _reading_to_payload(machine: Machine, reading: dict) -> tuple[dict, int | No
     return payload, cycle
 
 
-def _tick_message(machine: Machine, payload: dict, prediction) -> dict:
+def _tick_message(machine: Machine, payload: dict, cycle: int | None, prediction) -> dict:
     return {
         "machine_id": machine.id,
         "machine_name": machine.name,
         "machine_type": machine.machine_type.value,
         "reading": payload,
+        "cycle": cycle,  # engine cycle for turbofans, None for milling
         "prediction": {
+            "id": prediction.id,
             "failure_probability": prediction.failure_probability,
             "anomaly_score": prediction.anomaly_score,
             "rul_cycles": prediction.rul_cycles,
             "status": prediction.status.value,
             "ts": prediction.ts.isoformat(),
+            # Same explanation the REST endpoint returns: without it the
+            # detail page's "top contributing signals" panel vanished on the
+            # first live tick.
+            "explanation": prediction.explanation,
         },
     }
 
@@ -161,7 +167,7 @@ def _tick_all_machines(registry) -> list[dict]:
                 db.rollback()
                 logger.exception("simulator: failed to tick machine %s", machine.id)
                 continue
-            messages.append(_tick_message(machine, payload, prediction))
+            messages.append(_tick_message(machine, payload, cycle, prediction))
     finally:
         db.close()
     return messages
