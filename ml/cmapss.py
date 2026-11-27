@@ -207,3 +207,21 @@ def regression_metrics(y_true, y_pred) -> dict:
         "late_fraction": float((err > 0).mean()),
         "n": int(len(y_true)),
     }
+
+
+#: Degradation-stage buckets (true RUL, cycles) used to compare models where
+#: it matters operationally. The first two match the backend's alert bands:
+#: critical below 20 cycles, warning below 50.
+STAGE_BINS = (0, 20, 50, 100, RUL_CAP + 1)
+
+
+def metrics_by_stage(y_true, y_pred, bins=STAGE_BINS) -> list[dict]:
+    """`regression_metrics` within each true-RUL bucket `[lo, hi)`."""
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    rows = []
+    for lo, hi in zip(bins[:-1], bins[1:]):
+        mask = (y_true >= lo) & (y_true < hi)
+        if mask.any():
+            rows.append({"stage": f"[{lo}, {hi})", **regression_metrics(y_true[mask], y_pred[mask])})
+    return rows

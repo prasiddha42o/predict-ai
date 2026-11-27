@@ -6,7 +6,7 @@
   "rmse": 14.854580463853567,
   "mae": 12.080644607543945,
   "nasa_score": 367.23869739052185,
-  "pr_auc": NaN,
-  "recall": NaN,
-  "precision": NaN
+  "pr_auc": null,
+  "recall": null,
+  "precision": null
 }

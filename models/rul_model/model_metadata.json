@@ -55,8 +55,9 @@
     "late_fraction": 0.53,
     "n": 100
   },
-  "honest_note": "The linear window baseline reaches within ~2% of this model on RMSE. The LSTM's advantage is concentrated in MAE and the NASA score, i.e. in the late-life region that drives maintenance scheduling.",
+  "honest_note": "The linear window baseline (Ridge) is better than this LSTM overall on the FD001 test engines: RMSE 14.85 vs 17.35, MAE 12.08 vs 12.50, NASA score 367 vs 746 (the RMSE gap's 95% bootstrap interval is [-0.3, +5.1] cycles, so overall the two are not clearly separable). The LSTM's advantage is concentrated near failure: below 20 cycles of true RUL its MAE is 2.7 vs Ridge's 11.0, and at 20-50 cycles 4.4 vs 10.0 -- exactly the range in which the backend raises critical (<20) and warning (<50) RUL alerts. It is worse than Ridge at 50-100 cycles (MAE 19.5 vs 13.5), which is what drives its higher overall RMSE and NASA score. See scripts/evaluate_rul.py.",
   "known_limits": "Error grows with true RUL by design (capped target). Predictions at or near the cap should be surfaced as 'no degradation detected', not as a cycle count.",
   "scaler": "StandardScaler fitted on training engines only \u2014 REQUIRED at inference",
-  "random_seed": 42
+  "random_seed": 42,
+  "stage_comparison": "reports/analysis/rul_stage_comparison.json"
 }

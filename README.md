@@ -100,7 +100,7 @@ Four trained artifacts under `models/`, each serialised with its own scaler and
 | `failure_classifier/` | Failure probability (AI4I) | PR-AUC 0.898 | The one the dashboard leads with. |
 | `anomaly_detector/` | Anomaly score (AI4I) | PR-AUC 0.290, recall 0.427 | Isolation Forest; strongest at flagging *novel* faults the classifier was never trained on. |
 | `autoencoder/` | Anomaly score + per-feature attribution (AI4I) | PR-AUC 0.322 (single seed; 0.330 mean over 5 — see nb06) | Weaker than the Isolation Forest on novel faults, but the only one that can say *which* signal is wrong. |
-| `rul_model/` | Remaining useful life, cycles (C-MAPSS FD001) | RMSE 17.3 (LSTM) vs 14.9 (linear baseline) | Kept for the late-life error/NASA-score edge, not because the RMSE gap justifies the architecture — see notebook 07 §7. |
+| `rul_model/` | Remaining useful life, cycles (C-MAPSS FD001) | RMSE 17.3 (LSTM) vs 14.9 (linear baseline) | The linear baseline is better *overall* (RMSE, MAE and NASA score). Kept because in the last 50 cycles — where RUL alerts fire — the LSTM's MAE is 2–4× lower. See notebook 07 §7. |
 
 `failure_classifier` and `anomaly_detector`/`autoencoder` score **milling machines**
 (AI4I sensors, single snapshot). `rul_model` scores **turbofan engines** (C-MAPSS
@@ -127,6 +127,12 @@ for why those two are kept separate rather than forced into one feature space.
   stochastic ones** (mean probability 0.75 vs 0.07). Tool-wear warnings therefore need a
   different UX treatment from the other alerts — a product decision falling directly out
   of the error analysis.
+- **The LSTM loses to a linear model overall and wins where it matters.** Ridge on a
+  flattened 30-cycle window beats it on RMSE (14.85 vs 17.35), MAE and the NASA score.
+  Split by true RUL, the LSTM's MAE is 2.7 vs 11.0 below 20 cycles and 4.4 vs 10.0 at
+  20–50 — the band the alerts cover — and worse at 50–100. It is also late on every one
+  of the 13 engines within 20 cycles of failure, by +2.7 cycles on average, so critical
+  thresholds need a safety margin. Reproduce with `python scripts/evaluate_rul.py`.
 - **Importing `torch` before `xgboost` segfaults the backend on macOS** — both bundle
   their own `libomp.dylib`, and whichever initialises second can crash the process with
   no Python exception, just `SIGSEGV`. Fixed by import order, not a dependency change;

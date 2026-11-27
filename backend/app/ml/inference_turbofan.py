@@ -19,7 +19,9 @@ import torch
 from app.ml.registry import RulModelBundle
 
 #: Below this many cycles remaining, notebook 07's stage analysis found the
-#: tightest error (MAE ~2.1) -- close to failure, and close enough to trust.
+#: tightest error (MAE ~2.7) -- close to failure, and close enough to trust.
+#: Note the LSTM is *late* on every test engine in this band (mean +2.7
+#: cycles; scripts/evaluate_rul.py), so treat the threshold as already tight.
 CRITICAL_RUL_CYCLES = 20
 
 #: The "transition zone" notebook 07 found hardest to call: degradation has

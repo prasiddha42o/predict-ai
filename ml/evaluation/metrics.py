@@ -100,8 +100,25 @@ def record(name: str, split: str, metrics: dict, notes: str = "", **extra) -> di
         **extra,
     }
     safe = name.lower().replace(" ", "_").replace("/", "-").replace("+", "plus")
-    (METRICS / f"{safe}__{split}.json").write_text(json.dumps(payload, indent=2))
+    # NaN/Infinity aren't JSON: `json.dumps` writes the bare token `NaN`, which
+    # strict parsers (browsers, jq, most other languages) reject. Metrics that
+    # don't apply -- e.g. PR-AUC for a regression model -- are stored as null.
+    (METRICS / f"{safe}__{split}.json").write_text(
+        json.dumps(_json_safe(payload), indent=2, allow_nan=False)
+    )
     return payload
+
+
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, (float, np.floating)):
+        return float(value) if np.isfinite(value) else None
+    if isinstance(value, np.integer):
+        return int(value)
+    return value
 
 
 def leaderboard(split: str | None = None) -> pd.DataFrame:
