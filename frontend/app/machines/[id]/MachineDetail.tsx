@@ -34,6 +34,22 @@ function appendCapped<T>(prev: T[], item: T): T[] {
   return next.length > MAX_POINTS ? next.slice(-MAX_POINTS) : next;
 }
 
+function rulValue(p: Prediction | null): string {
+  if (p?.rul_cycles == null) return "—";
+  if (p.explanation?.note?.startsWith("no degradation")) return "No degradation";
+  return `${p.rul_cycles.toFixed(0)} cycles`;
+}
+
+// The range matters as much as the number: notebook 07 showed error depends
+// heavily on stage ("12 cycles" is tight, "70 cycles" is +/-20-30).
+function rulDetail(p: Prediction | null): string | undefined {
+  const e = p?.explanation;
+  if (p?.rul_cycles == null || e?.rul_low == null || e.rul_high == null) return undefined;
+  const pct = Math.round((e.interval_coverage ?? 0.8) * 100);
+  const model = e.rul_model === "lstm" ? "LSTM (near-failure model)" : "Ridge (mid-life model)";
+  return `${pct}% range ${e.rul_low.toFixed(0)}–${e.rul_high.toFixed(0)} cycles · ${model}`;
+}
+
 export function MachineDetail({ id }: { id: number }) {
   const [machine, setMachine] = useState<MachineSummary | null>(null);
   const [readings, setReadings] = useState<Reading[]>([]);
@@ -168,7 +184,8 @@ export function MachineDetail({ id }: { id: number }) {
         ) : (
           <StatTile
             label="Estimated RUL"
-            value={latest?.rul_cycles != null ? `${latest.rul_cycles.toFixed(0)} cycles` : "—"}
+            value={rulValue(latest)}
+            detail={rulDetail(latest)}
             tone={tone}
           />
         )}

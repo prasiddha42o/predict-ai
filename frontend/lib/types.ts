@@ -39,6 +39,15 @@ export interface PredictionExplanation {
   autoencoder_threshold?: number;
   window_cycles?: number;
   rul_cap?: number;
+  // Stage-aware RUL (ml/rul_hybrid.py): which model produced the estimate,
+  // both models' raw estimates, and the fitted confidence range.
+  rul_model?: "lstm" | "ridge";
+  lstm_rul?: number;
+  ridge_rul?: number | null;
+  rul_low?: number;
+  rul_high?: number;
+  interval_coverage?: number;
+  critical_margin_cycles?: number;
   note?: string | null;
 }
 

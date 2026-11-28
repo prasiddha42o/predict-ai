@@ -100,7 +100,7 @@ Four trained artifacts under `models/`, each serialised with its own scaler and
 | `failure_classifier/` | Failure probability (AI4I) | PR-AUC 0.898 | The one the dashboard leads with. |
 | `anomaly_detector/` | Anomaly score (AI4I) | PR-AUC 0.290, recall 0.427 | Isolation Forest; strongest at flagging *novel* faults the classifier was never trained on. |
 | `autoencoder/` | Anomaly score + per-feature attribution (AI4I) | PR-AUC 0.322 (single seed; 0.330 mean over 5 — see nb06) | Weaker than the Isolation Forest on novel faults, but the only one that can say *which* signal is wrong. |
-| `rul_model/` | Remaining useful life, cycles (C-MAPSS FD001) | RMSE 17.3 (LSTM) vs 14.9 (linear baseline) | The linear baseline is better *overall* (RMSE, MAE and NASA score). Kept because in the last 50 cycles — where RUL alerts fire — the LSTM's MAE is 2–4× lower. See notebook 07 §7. |
+| `rul_model/` | Remaining useful life, cycles (C-MAPSS FD001) | RMSE 14.1 (stage-aware hybrid) vs 17.3 (LSTM) / 14.9 (linear baseline) | Served as a hybrid: the LSTM when it predicts < 65 cycles left, the Ridge window model otherwise, with an 80% range per stage. Fitted on validation engines only; beats both parents on test RMSE, MAE and NASA score. See `hybrid_config.json`. |
 
 `failure_classifier` and `anomaly_detector`/`autoencoder` score **milling machines**
 (AI4I sensors, single snapshot). `rul_model` scores **turbofan engines** (C-MAPSS
@@ -133,6 +133,12 @@ for why those two are kept separate rather than forced into one feature space.
   20–50 — the band the alerts cover — and worse at 50–100. It is also late on every one
   of the 13 engines within 20 cycles of failure, by +2.7 cycles on average, so critical
   thresholds need a safety margin. Reproduce with `python scripts/evaluate_rul.py`.
+- **So the backend serves both, gated by stage.** Use the LSTM when it predicts fewer
+  than 65 cycles left, Ridge otherwise — the gate, a +1.3-cycle critical margin for the
+  late bias, and 80% ranges per stage are all fitted on the 20 validation engines
+  (`python scripts/fit_rul_hybrid.py`). Scored once on the 100 test engines afterwards:
+  RMSE 14.11, MAE 10.13, NASA score 334 — better than either model alone on all three —
+  with the 80% ranges covering 81% of engines.
 - **Importing `torch` before `xgboost` segfaults the backend on macOS** — both bundle
   their own `libomp.dylib`, and whichever initialises second can crash the process with
   no Python exception, just `SIGSEGV`. Fixed by import order, not a dependency change;

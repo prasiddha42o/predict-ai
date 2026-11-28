@@ -32,6 +32,7 @@ import joblib
 import shap
 
 from app.config import MODELS_DIR
+from ml.rul_hybrid import HybridConfig
 from ml.training.autoencoder import SensorAutoencoder
 from ml.training.rul_lstm import RULLSTM
 
@@ -70,6 +71,11 @@ class RulModelBundle:
     features: list[str]
     window: int
     rul_cap: int
+    #: Ridge on the flattened window -- the better model away from failure.
+    ridge: Any = None
+    #: Gate, critical margin and intervals (scripts/fit_rul_hybrid.py).
+    #: None = plain LSTM, as before the hybrid existed.
+    hybrid: HybridConfig | None = None
 
 
 @dataclass
@@ -129,12 +135,20 @@ def _load_rul_model() -> RulModelBundle:
     model.eval()
     scaler = joblib.load(d / "scaler.pkl")
     meta = json.loads((d / "model_metadata.json").read_text())
+    hybrid_path = d / "hybrid_config.json"
+    hybrid = (
+        HybridConfig.from_dict(json.loads(hybrid_path.read_text()))
+        if hybrid_path.exists()
+        else None
+    )
     return RulModelBundle(
         model=model,
         scaler=scaler,
         features=meta["features"],
         window=meta["window"],
         rul_cap=meta["rul_cap"],
+        ridge=joblib.load(d / "ridge_baseline.pkl") if hybrid is not None else None,
+        hybrid=hybrid,
     )
 
 

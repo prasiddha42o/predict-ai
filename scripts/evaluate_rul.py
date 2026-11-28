@@ -18,44 +18,22 @@ life, which is exactly where the dashboard raises RUL alerts.
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# xgboost-before-torch import order is irrelevant here (no xgboost), but keep
-# torch single-threaded for the same macOS OpenMP reason as the backend.
-import joblib  # noqa: E402
+import json  # noqa: E402
+
 import numpy as np  # noqa: E402
-import torch  # noqa: E402
 
 from ml import cmapss as C  # noqa: E402
 from ml.evaluation.metrics import _json_safe  # noqa: E402
-from ml.paths import MODELS, REPORTS  # noqa: E402
-from ml.training.rul_lstm import RULLSTM  # noqa: E402
+from ml.paths import REPORTS  # noqa: E402
+from ml.rul_artifacts import load_saved_models, test_windows  # noqa: E402
 
 N_BOOTSTRAP = 4000
-
-
-def load_models():
-    d = MODELS / "rul_model"
-    meta = json.loads((d / "model_metadata.json").read_text())
-    checkpoint = torch.load(d / "model.pt", map_location="cpu", weights_only=False)
-    lstm = RULLSTM.from_config(checkpoint["config"])
-    lstm.load_state_dict(checkpoint["state_dict"])
-    lstm.eval()
-    return meta, lstm, joblib.load(d / "scaler.pkl"), joblib.load(d / "ridge_baseline.pkl")
-
-
-def test_windows(meta, scaler):
-    """Last `window` cycles of every test engine, scaled -- notebook 07's test set."""
-    _, test, truth = C.load_subset("FD001")
-    test = C.add_test_rul(test, truth, cap=meta["rul_cap"])
-    test[meta["features"]] = scaler.transform(test[meta["features"]])
-    X, y, units = C.last_window_per_unit(test, meta["features"], meta["window"])
-    return X, y, units
 
 
 def bootstrap_rmse_gap(y, a, b, seed=C.RANDOM_SEED) -> dict:
@@ -73,14 +51,9 @@ def bootstrap_rmse_gap(y, a, b, seed=C.RANDOM_SEED) -> dict:
 
 
 def main() -> int:
-    torch.set_num_threads(1)
-    meta, lstm, scaler, ridge = load_models()
-    X, y, _ = test_windows(meta, scaler)
-    cap = meta["rul_cap"]
-
-    with torch.no_grad():
-        pred_lstm = np.clip(lstm(torch.tensor(X)).numpy(), 0, cap)
-    pred_ridge = np.clip(ridge.predict(X.reshape(len(X), -1)), 0, cap)
+    models = load_saved_models()
+    X, y = test_windows(models)
+    pred_lstm, pred_ridge = models.predict(X)
 
     result = {
         "dataset": "C-MAPSS FD001 test (last window per engine)",
