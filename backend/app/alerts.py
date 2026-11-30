@@ -44,7 +44,23 @@ _FAILURE_FEATURE_ACTIONS = {
 _DEFAULT_ACTION = "Inspect machine — contributing signal not conclusive."
 
 
+#: Top SHAP *group* -> what to check. Groups (see explainability.json) are
+#: preferred over single features: a power fault split across power_w,
+#: torque_nm and rotational_speed_rpm reads as one cause, not three weak ones.
+_FAILURE_GROUP_ACTIONS = {
+    "power (torque x speed)": "Inspect drive power and rotational speed regulation.",
+    "wear (wear x torque)": "Inspect tool wear and torque load — overstrain risk.",
+    "thermal": "Inspect cooling and heat dissipation system.",
+    "quality": "Review product quality-tier tolerances.",
+}
+
+
 def _failure_recommended_action(explanation: dict | None) -> str:
+    groups = (explanation or {}).get("driver_groups") or []
+    if groups and groups[0]["shap_value"] > 0:
+        action = _FAILURE_GROUP_ACTIONS.get(groups[0]["group"])
+        if action:
+            return action
     drivers = (explanation or {}).get("failure_drivers") or []
     if not drivers:
         return _DEFAULT_ACTION

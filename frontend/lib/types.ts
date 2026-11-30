@@ -30,8 +30,20 @@ export interface FailureDriver {
   pct: number;
 }
 
+// SHAP attribution aggregated into physical groups (power, wear, thermal,
+// quality) -- see backend/app/ml/inference_milling.py.
+export interface DriverGroup {
+  group: string;
+  features: string[];
+  shap_value: number;
+  pct: number;
+}
+
 export interface PredictionExplanation {
   failure_drivers?: FailureDriver[];
+  driver_groups?: DriverGroup[];
+  signal_strength?: "strong" | "weak";
+  max_group_log_odds?: number;
   anomaly_signals?: string[];
   isoforest_score?: number;
   isoforest_threshold?: number;

@@ -37,6 +37,39 @@ def _shap_contributions(bundle, X: pd.DataFrame) -> list[dict]:
     return sorted(contributions, key=lambda c: abs(c["pct"]), reverse=True)
 
 
+#: Below this, no feature group moves the failure log-odds enough to name a
+#: cause: |1.0| log-odds is a ~2.7x change in failure odds. Chosen on the
+#: validation split, where it marks 93% of readings the classifier calls
+#: normal as "no strong signal" and only 1% of readings it flags as failing.
+LOW_SIGNAL_LOG_ODDS = 1.0
+
+
+def _grouped_drivers(bundle, contributions: list[dict]) -> tuple[list[dict], str, float]:
+    """Aggregate per-feature SHAP into the physical groups `explainability.json` defines.
+
+    Follows the artifact's own presentation rules: collinear features (power,
+    torque and speed; wear and wear x torque; the temperatures) are grouped
+    before display, because splitting one physical cause across correlated
+    columns makes each look minor. SHAP values add, so a group's attribution
+    is the sum of its features'. `pct` is each group's signed share of the
+    total absolute attribution -- a share of log-odds, not a probability.
+
+    Returns (groups sorted by |pct|, "strong" | "weak", max |group SHAP|).
+    """
+    by_feature = {c["feature"]: c["shap_value"] for c in contributions}
+    groups = []
+    for name, features in bundle.explainability["feature_groups"].items():
+        value = float(sum(by_feature.get(f, 0.0) for f in features))
+        groups.append({"group": name, "features": list(features), "shap_value": value})
+    total = sum(abs(g["shap_value"]) for g in groups) or 1.0
+    for g in groups:
+        g["pct"] = round(g["shap_value"] / total * 100, 1)
+    groups.sort(key=lambda g: abs(g["shap_value"]), reverse=True)
+    strongest = abs(groups[0]["shap_value"]) if groups else 0.0
+    strength = "strong" if strongest >= LOW_SIGNAL_LOG_ODDS else "weak"
+    return groups, strength, strongest
+
+
 def _autoencoder_signals(bundle, X: pd.DataFrame, top_n: int = 3) -> list[str]:
     """The `top_n` features contributing most to the autoencoder's reconstruction error."""
     Z = bundle.scaler.transform(X.to_numpy(dtype=float))
@@ -88,8 +121,14 @@ def _score_milling_reading(reading: dict, registry: ModelRegistry) -> dict:
     else:
         status = "normal"
 
+    contributions = _shap_contributions(fc, X_tree)
+    groups, strength, strongest = _grouped_drivers(fc, contributions)
+
     explanation = {
-        "failure_drivers": _shap_contributions(fc, X_tree)[:5],
+        "failure_drivers": contributions[:5],
+        "driver_groups": groups,
+        "signal_strength": strength,
+        "max_group_log_odds": strongest,
         "anomaly_signals": _autoencoder_signals(ae, X_ae),
         "isoforest_score": isoforest_score,
         "isoforest_threshold": iso.threshold,

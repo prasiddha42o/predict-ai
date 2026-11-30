@@ -8,6 +8,7 @@ import { useLiveFeed } from "@/lib/useLiveFeed";
 import { HealthBadge } from "@/components/HealthBadge";
 import { StatTile } from "@/components/StatTile";
 import { SensorChart } from "@/components/SensorChart";
+import { DriversPanel } from "@/components/DriversPanel";
 
 // Which raw payload fields to chart per machine type, and how to label them.
 // Milling: the five AI4I sensors. Turbofan: three representative C-MAPSS
@@ -191,23 +192,8 @@ export function MachineDetail({ id }: { id: number }) {
         )}
       </div>
 
-      {latest?.explanation?.failure_drivers && (
-        <section className="rounded-lg border border-border bg-surface p-4">
-          <h2 className="mb-2 text-sm font-medium text-ink-secondary">Top contributing signals</h2>
-          <ul className="flex flex-col gap-1">
-            {latest.explanation.failure_drivers.map((d) => (
-              <li key={d.feature} className="flex items-center justify-between text-sm">
-                <span className="text-foreground">{d.feature}</span>
-                <span
-                  className={`tabular-nums ${d.pct >= 0 ? "text-status-critical" : "text-status-good"}`}
-                >
-                  {d.pct >= 0 ? "+" : ""}
-                  {d.pct.toFixed(1)}%
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {latest?.explanation && machine.machine_type === "milling" && (
+        <DriversPanel explanation={latest.explanation} />
       )}
 
       <section className="flex flex-col gap-3">
