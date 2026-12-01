@@ -153,6 +153,26 @@ for why those two are kept separate rather than forced into one feature space.
 
 ---
 
+## Model monitoring
+
+`GET /monitoring/drift` and the dashboard's **Model monitoring** page implement the
+label-free half of notebook 10's monitoring plan, fleet-wide over a 1–24 h window:
+
+- **Feature drift** — PSI and KS distance per feature against a profile of the training
+  data saved next to each model (`reference_profile.json`, built by
+  `scripts/build_reference_profiles.py`), plus the share of readings outside the
+  training range. A shift *within* the training range is flagged as "shifted";
+  readings the model has never seen are "out of range" — the more serious signal.
+- **Prediction drift** — mean predicted failure probability against notebook 10's 2–5%
+  band, and the Isolation Forest anomaly rate against its 10% alert level.
+
+Building it exposed the simulator: its hand-picked milling baseline had a PSI of 1.4–4.4
+on most sensors — nothing like the training data. Milling baselines now replay real
+healthy AI4I rows in order, which brings every sensor under 0.12 over a long window
+except tool wear, which differs by design (tools are replaced before the failure window).
+
+---
+
 ## Repository layout
 
 ```

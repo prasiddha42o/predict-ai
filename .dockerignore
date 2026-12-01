@@ -1,9 +1,11 @@
 .git/
 notebooks/
 reports/
-# Data: the backend image needs only C-MAPSS FD001 (the turbofan simulator
-# replays it); everything else under data/ stays out of the build context.
+# Data: the backend image needs only what the simulator replays -- C-MAPSS
+# FD001 (turbofan engines) and the AI4I CSV (milling baselines). Everything
+# else under data/ stays out of the build context.
 data/**
+!data/raw/ai4i2020.csv
 !data/raw/cmapss/train_FD001.txt
 !data/raw/cmapss/test_FD001.txt
 !data/raw/cmapss/RUL_FD001.txt

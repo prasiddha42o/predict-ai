@@ -95,8 +95,9 @@ def test_milling_fleet_is_mostly_healthy_and_tools_are_replaced_before_twf_windo
     )
     critical = p >= fc.threshold
     warning = ~critical & ((iso_s > iso.threshold) | (ae_s > ae.threshold))
-    assert 0.90 <= 1 - critical.mean() - warning.mean()  # normal
+    assert 0.85 <= 1 - critical.mean() - warning.mean()  # normal
     assert 0.01 <= critical.mean() <= 0.10  # failures do happen, but rarely
+    assert warning.mean() <= 0.10
     assert np.isfinite(df.to_numpy(dtype=object)[:, :5].astype(float)).all()
 
 

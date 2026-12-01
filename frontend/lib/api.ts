@@ -5,6 +5,7 @@
 
 import type {
   Alert,
+  DriftReport,
   MachineSummary,
   MaintenanceRecord,
   MaintenanceRecordInput,
@@ -35,6 +36,8 @@ export const api = {
     request<Reading[]>(`/machines/${id}/readings?limit=${limit}`),
   getMachinePredictions: (id: number, limit = 100) =>
     request<Prediction[]>(`/machines/${id}/predictions?limit=${limit}`),
+
+  getDrift: (hours = 1) => request<DriftReport>(`/monitoring/drift?hours=${hours}`),
 
   listAlerts: (unacknowledgedOnly = false) =>
     request<Alert[]>(`/alerts${unacknowledgedOnly ? "?unacknowledged_only=true" : ""}`),

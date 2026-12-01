@@ -16,9 +16,10 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 
 COPY ml/ ml/
 COPY models/ models/
-# The turbofan simulator replays real C-MAPSS FD001 engines, so the image
-# needs those three files (only those -- see .dockerignore). Without them the
-# live feed failed on the first turbofan tick.
+# The simulator replays real data: C-MAPSS FD001 engines and healthy AI4I
+# rows as milling baselines (only these files -- see .dockerignore). Without
+# them the live feed fails on the first tick.
+COPY data/raw/ai4i2020.csv data/raw/ai4i2020.csv
 COPY data/raw/cmapss/ data/raw/cmapss/
 COPY backend/ backend/
 

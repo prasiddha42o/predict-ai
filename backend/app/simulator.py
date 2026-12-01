@@ -1,20 +1,31 @@
-"""Synthetic sensor generator -- section 18 of the PRD ("Sensor Simulator").
+"""Sensor simulator -- section 18 of the PRD ("Sensor Simulator").
 
-Milling machines: AI4I has no per-machine trajectories to replay (see the
-root README's "Scope change" note -- each row is an independent snapshot), so
-this synthesises a plausible one: values hover around a normal operating
-point, the tool wears and is replaced before it reaches AI4I's tool-wear
-failure window, and occasionally an "episode" ramps the readings toward one
-of the three *deterministic* failure modes notebook 02 reconstructed
-(overstrain, heat dissipation, power), then resets ("repaired"), like the
-PRD's 72C -> 76C -> 81C -> 85C escalation example.
+Milling machines: AI4I has no per-machine trajectories (see the root README's
+"Scope change" note -- each row is an independent snapshot), so a machine's
+*baseline* is a replay of real AI4I rows that did not fail, in their original
+order: ambient and process temperatures then drift slowly the way the dataset
+does, and speed/torque keep their real joint distribution. Each machine
+starts at its own point in that sequence. On top of the baseline:
 
-The constants below are calibrated against the real production models
-(scored offline over 18 machines x 1,500 ticks): roughly 94% of readings are
-normal, ~5% critical and ~1% warning, and most episodes are flagged as
-anomalous (warning) before the classifier calls them critical. The previous
-settings spent ~30% of the time inside an episode, let tool wear sit in the
-failure window indefinitely, and kept about 21% of the fleet critical.
+* the machine's own tool wears and is replaced before AI4I's 200-240 min
+  tool-wear failure window, as a maintained machine's would be;
+* occasionally an "episode" ramps the readings toward one of the three
+  *deterministic* failure modes notebook 02 reconstructed (overstrain, heat
+  dissipation, power), then resets ("repaired"), like the PRD's
+  72C -> 76C -> 81C -> 85C escalation example.
+
+An earlier version synthesised the baseline from hand-picked constants
+(298 K air, 1500 rpm...). Measured against the training data its population
+stability index was 1.4-4.4 on most sensors -- far outside anything the
+models were trained on, which the drift monitor (app/routers/monitoring.py)
+would rightly have flagged permanently. Replaying real rows brings every
+sensor under 0.12 except tool wear, which differs by design (tools are
+replaced earlier than in AI4I's data).
+
+Calibrated against the production models (18 machines x 1,500 ticks): ~89%
+of readings normal, ~6% critical, ~5% warning. About 1% of readings are
+critical with no episode at all: that is the classifier's own false-alarm
+rate at its cost-optimised threshold, not a simulator artefact.
 
 Turbofan engines: replays real NASA C-MAPSS FD001 *run-to-failure*
 trajectories cycle by cycle. They come from the 20 training engines that
@@ -30,7 +41,10 @@ import random
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+import numpy as np
+
 from ml import cmapss as C
+from ml import data as D
 
 # --- milling -------------------------------------------------------------- #
 
@@ -45,12 +59,21 @@ _EPISODE_RESET_PROB = 0.25
 _TOOL_REPLACE_MIN = (170.0, 200.0)
 
 _EPISODE_MODES = ("overstrain", "heat_dissipation", "power")
+_BASELINE_COLS = ["air_temp_k", "process_temp_k", "rotational_speed_rpm", "torque_nm"]
+
+
+@lru_cache(maxsize=1)
+def _baseline_rows() -> np.ndarray:
+    """AI4I rows with no failure, in dataset (UDI) order: the healthy baseline."""
+    df = D.load_raw()
+    healthy = df[df[D.TARGET] == 0].sort_values("udi")
+    return healthy[_BASELINE_COLS].to_numpy(dtype=float)
 
 
 @dataclass
 class MillingSimState:
-    """Per-machine drift generator. One instance per milling machine, held
-    for the process lifetime so successive `tick()` calls form a trajectory.
+    """Per-machine generator. One instance per milling machine, held for the
+    process lifetime so successive `tick()` calls form a trajectory.
     """
 
     quality_type: str = "M"
@@ -59,24 +82,25 @@ class MillingSimState:
     tool_limit_min: float = field(default=0.0, init=False)
     episode_mode: str = field(default="none", init=False)
     episode_tick: int = field(default=0, init=False)
+    _cursor: int = field(default=0, init=False, repr=False)
     _rng: random.Random = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._rng = random.Random(self.seed)
+        self._cursor = self._rng.randrange(len(_baseline_rows()))
         # Machines start part-way through a tool's life, not all at zero.
         self.tool_wear_min = self._rng.uniform(0, 150)
         self.tool_limit_min = self._rng.uniform(*_TOOL_REPLACE_MIN)
 
     def tick(self) -> dict:
         rng = self._rng
+        rows = _baseline_rows()
+        air, process, rpm, torque = rows[self._cursor]
+        self._cursor = (self._cursor + 1) % len(rows)
+
         if self.episode_mode == "none" and rng.random() < _EPISODE_START_PROB:
             self.episode_mode = rng.choice(_EPISODE_MODES)
             self.episode_tick = 0
-
-        air = 298.0 + rng.gauss(0, 0.6)
-        process = air + 10.0 + rng.gauss(0, 0.4)
-        rpm = 1500 + rng.gauss(0, 40)
-        torque = 40.0 + rng.gauss(0, 3)
 
         self.tool_wear_min += rng.uniform(0.5, 2.0)
         if self.tool_wear_min >= self.tool_limit_min:
@@ -92,8 +116,10 @@ class MillingSimState:
                 if progress > 0.5:
                     self.tool_wear_min = max(self.tool_wear_min, 150.0)
             elif self.episode_mode == "heat_dissipation":
-                process = air + 10.0 - progress * 3.0
-                rpm -= progress * 200
+                # Cooling degrades: process-air gap closes toward 7 K while
+                # the spindle slows toward 1300 rpm.
+                process -= progress * (process - air - 7.0)
+                rpm -= progress * max(rpm - 1300.0, 0.0)
             elif self.episode_mode == "power":
                 torque += progress * 25
                 rpm += progress * 450
@@ -101,10 +127,10 @@ class MillingSimState:
                 self.episode_mode = "none"
 
         return {
-            "air_temp_k": round(air, 2),
-            "process_temp_k": round(process, 2),
-            "rotational_speed_rpm": round(rpm, 1),
-            "torque_nm": round(max(torque, 3.0), 2),
+            "air_temp_k": round(float(air), 2),
+            "process_temp_k": round(float(process), 2),
+            "rotational_speed_rpm": round(float(rpm), 1),
+            "torque_nm": round(max(float(torque), 3.0), 2),
             "tool_wear_min": round(self.tool_wear_min, 1),
             "type": self.quality_type,
         }

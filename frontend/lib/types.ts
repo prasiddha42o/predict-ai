@@ -133,3 +133,45 @@ export interface LiveTick {
     explanation: PredictionExplanation | null;
   };
 }
+
+// GET /monitoring/drift -- see backend/app/routers/monitoring.py.
+export type DriftStatus = "stable" | "moderate" | "shifted" | "out_of_range" | "insufficient_data";
+
+export interface FeatureDrift {
+  feature: string;
+  n: number;
+  status: DriftStatus;
+  psi?: number;
+  ks?: number;
+  out_of_range?: number;
+  mean?: number;
+  ref_mean?: number;
+}
+
+export interface PredictionSignal {
+  value: number | null;
+  reference: number;
+  status: DriftStatus;
+  expected_range?: [number, number];
+  alert_above?: number;
+}
+
+export interface DriftSection {
+  reference: string;
+  n_readings: number;
+  status: DriftStatus;
+  features: FeatureDrift[];
+  predictions?: {
+    mean_failure_probability: PredictionSignal;
+    anomaly_rate: PredictionSignal;
+  };
+}
+
+export interface DriftReport {
+  generated_at: string;
+  window_hours: number;
+  status: DriftStatus;
+  thresholds: { psi_moderate: number; psi_shifted: number; out_of_range_alert: number; min_samples: number };
+  milling: DriftSection;
+  turbofan: DriftSection;
+}

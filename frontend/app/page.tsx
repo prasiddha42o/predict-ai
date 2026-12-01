@@ -114,9 +114,14 @@ export default function DashboardPage() {
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-medium text-ink-secondary">Fleet</h2>
-          <Link href="/maintenance" className="text-sm text-series-1 hover:underline">
-            Maintenance history →
-          </Link>
+          <div className="flex gap-4">
+            <Link href="/monitoring" className="text-sm text-series-1 hover:underline">
+              Model monitoring →
+            </Link>
+            <Link href="/maintenance" className="text-sm text-series-1 hover:underline">
+              Maintenance history →
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

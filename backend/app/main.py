@@ -15,7 +15,7 @@ from app.db import engine
 from app.migrations import upgrade_database
 from app import ws
 from app.ml.registry import get_registry
-from app.routers import alerts, machines, maintenance, predictions
+from app.routers import alerts, machines, maintenance, monitoring, predictions
 from app.ws import router as ws_router, simulator_loop
 
 settings = get_settings()
@@ -54,6 +54,7 @@ app.include_router(machines.router)
 app.include_router(predictions.router)
 app.include_router(alerts.router)
 app.include_router(maintenance.router)
+app.include_router(monitoring.router)
 app.include_router(ws_router)
 
 
