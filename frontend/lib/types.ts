@@ -7,6 +7,9 @@ export type MachineType = "milling" | "turbofan";
 export type HealthStatus = "unknown" | "normal" | "warning" | "critical";
 export type AlertSeverity = "warning" | "critical";
 export type AlertKind = "failure_probability" | "anomaly_score" | "rul";
+// active: open, nobody on it · acknowledged: open, someone on it ·
+// resolved: the condition cleared (backend/app/alerts.py).
+export type AlertState = "active" | "acknowledged" | "resolved";
 
 export interface Machine {
   id: number;
@@ -92,6 +95,24 @@ export interface Alert {
   message: string;
   recommended_action: string;
   acknowledged: boolean;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  state: AlertState;
+}
+
+// GET /alerts filters; "open" = active or acknowledged.
+export interface AlertQuery {
+  state?: AlertState | "open";
+  severity?: AlertSeverity;
+  kind?: AlertKind;
+  machine_id?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
 }
 
 export interface MaintenanceRecord {
@@ -116,8 +137,9 @@ export interface MaintenanceRecordInput {
   cost: number;
 }
 
-// Shape broadcast on /ws/live -- see backend/app/ws.py's simulator_loop.
+// Messages on /ws/live -- see backend/app/ws.py. Tagged by `type`.
 export interface LiveTick {
+  type: "tick";
   machine_id: number;
   machine_name: string;
   machine_type: MachineType;
@@ -133,6 +155,16 @@ export interface LiveTick {
     explanation: PredictionExplanation | null;
   };
 }
+
+export type AlertEventKind = "raised" | "escalated" | "resolved" | "acknowledged";
+
+export interface LiveAlertEvent {
+  type: "alert";
+  event: AlertEventKind;
+  alert: Alert;
+}
+
+export type LiveMessage = LiveTick | LiveAlertEvent;
 
 // GET /monitoring/drift -- see backend/app/routers/monitoring.py.
 export type DriftStatus = "stable" | "moderate" | "shifted" | "out_of_range" | "insufficient_data";

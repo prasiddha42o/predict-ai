@@ -69,10 +69,12 @@ def test_critical_reading_creates_alerts_and_dedups(client):
     alert_id = alerts[0]["id"]
     ack = client.post(f"/alerts/{alert_id}/acknowledge")
     assert ack.json()["acknowledged"] is True
+    assert ack.json()["state"] == "acknowledged"
 
+    # Acknowledging doesn't close the episode: the same condition persisting
+    # must not re-fire it (see tests/test_alert_lifecycle.py).
     client.post(f"/machines/{mid}/score", json=CRITICAL_MILLING_READING)
-    alerts_after = client.get("/alerts").json()
-    assert len(alerts_after) == len(alerts) + 1  # only the acknowledged kind re-fires
+    assert len(client.get("/alerts").json()) == len(alerts)
 
 
 def test_turbofan_scoring_over_multiple_cycles(client):

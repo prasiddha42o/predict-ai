@@ -23,6 +23,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     TypeDecorator,
@@ -172,9 +173,9 @@ class Prediction(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
-    #: "Open alert of this kind for machine X" -- checked on every scored reading.
+    #: "Unresolved alerts for machine X" -- checked on every scored reading.
     __table_args__ = (
-        Index("ix_alerts_machine_id_kind_acknowledged", "machine_id", "kind", "acknowledged"),
+        Index("ix_alerts_machine_id_resolved_at", "machine_id", "resolved_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -185,12 +186,28 @@ class Alert(Base):
     message: Mapped[str] = mapped_column(Text)
     recommended_action: Mapped[str] = mapped_column(Text)
     acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: When a person acknowledged it ("I'm on it"). Acknowledging does not
+    #: close the alert -- the condition clearing does (`resolved_at`).
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    #: When the condition cleared and the alert closed itself (app/alerts.py).
+    #: NULL while the alert is open.
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    #: Consecutive readings since the condition was last seen; the alert
+    #: resolves when this reaches `alerts.RESOLVE_AFTER_CLEAR_READINGS`.
+    clear_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     machine: Mapped[Machine] = relationship(back_populates="alerts")
 
     @property
     def machine_name(self) -> str:
         return self.machine.name
+
+    @property
+    def state(self) -> str:
+        """active (open, nobody on it), acknowledged (open, someone on it) or resolved."""
+        if self.resolved_at is not None:
+            return "resolved"
+        return "acknowledged" if self.acknowledged else "active"
 
 
 class MaintenanceRecord(Base):

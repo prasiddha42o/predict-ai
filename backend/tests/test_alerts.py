@@ -1,8 +1,9 @@
-"""Alert rules: dedup per episode, escalate on severity, anomaly alerts need an anomaly."""
+"""Alert rules: one alert per episode, escalate on severity, resolve when clear,
+anomaly alerts need an anomaly."""
 
 from __future__ import annotations
 
-from app.alerts import anomaly_detectors_flagged, maybe_create_alerts
+from app.alerts import anomaly_detectors_flagged, evaluate_alerts
 from app.db import SessionLocal
 from app.models import AlertKind, AlertSeverity, HealthStatus, Machine, MachineType, Prediction
 
@@ -18,9 +19,9 @@ def _predict(db, machine, **fields) -> list:
     p = Prediction(machine_id=machine.id, **fields)
     db.add(p)
     db.flush()
-    changed = maybe_create_alerts(db, machine, p)
+    events = evaluate_alerts(db, machine, p)
     db.commit()
-    return changed
+    return [e.alert for e in events if e.action in ("raised", "escalated")]
 
 
 def _open_alerts(client):

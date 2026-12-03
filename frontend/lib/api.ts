@@ -1,14 +1,17 @@
 // Thin REST client. Every function is a one-line fetch wrapper -- no
 // generated SDK, no query-caching library, since the dashboard's real-time
 // truth comes from the WebSocket (see useLiveFeed) and REST is only used for
-// the initial load and for user-initiated writes (acknowledge, maintenance).
+// the initial load, history views and user-initiated writes (acknowledge,
+// maintenance).
 
 import type {
   Alert,
+  AlertQuery,
   DriftReport,
   MachineSummary,
   MaintenanceRecord,
   MaintenanceRecordInput,
+  Page,
   Prediction,
   Reading,
 } from "./types";
@@ -16,6 +19,25 @@ import type {
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+// For list endpoints that report their full match count in X-Total-Count.
+async function requestPage<T>(path: string): Promise<Page<T>> {
+  const res = await send(path);
+  const items = (await res.json()) as T[];
+  const total = Number(res.headers.get("X-Total-Count") ?? items.length);
+  return { items, total };
+}
+
+function queryString(params: object): string {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== "");
+  return entries.length ? "?" + new URLSearchParams(entries.map(([k, v]) => [k, String(v)])) : "";
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(`${BASE_URL}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
@@ -25,8 +47,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.text();
     throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status}: ${body}`);
   }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  return res;
 }
 
 export const api = {
@@ -39,8 +60,7 @@ export const api = {
 
   getDrift: (hours = 1) => request<DriftReport>(`/monitoring/drift?hours=${hours}`),
 
-  listAlerts: (unacknowledgedOnly = false) =>
-    request<Alert[]>(`/alerts${unacknowledgedOnly ? "?unacknowledged_only=true" : ""}`),
+  listAlerts: (query: AlertQuery = {}) => requestPage<Alert>(`/alerts${queryString(query)}`),
   acknowledgeAlert: (id: number) =>
     request<Alert>(`/alerts/${id}/acknowledge`, { method: "POST" }),
 

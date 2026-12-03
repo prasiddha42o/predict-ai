@@ -13,12 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.alerts import event_message
 from app.db import get_db
 from app.ml.registry import ModelRegistry, get_registry
 from app.models import Machine, MachineType, Prediction
 from app.schemas import MillingReadingIn, PredictionOut, TurbofanReadingIn
 from app.scoring import score_and_store
 from app.security import require_api_key
+from app.ws import broadcast_from_thread
 
 router = APIRouter(tags=["predictions"])
 
@@ -86,4 +88,6 @@ def score_reading(
             422, exc.errors(include_url=False, include_context=False, include_input=False)
         ) from exc
 
-    return score_and_store(db, machine, payload, cycle, registry)
+    prediction, alert_events = score_and_store(db, machine, payload, cycle, registry)
+    broadcast_from_thread([event_message(e) for e in alert_events])
+    return prediction

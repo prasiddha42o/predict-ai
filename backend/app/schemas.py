@@ -8,7 +8,7 @@ is a flat dict in the DB but a validated, machine-type-specific shape here.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -161,6 +161,9 @@ class PredictionOut(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
+AlertState = Literal["active", "acknowledged", "resolved"]
+
+
 class AlertOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -174,6 +177,10 @@ class AlertOut(BaseModel):
     message: str
     recommended_action: str
     acknowledged: bool
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None
+    #: active | acknowledged | resolved -- see app/alerts.py.
+    state: AlertState
 
 
 # --------------------------------------------------------------------------- #

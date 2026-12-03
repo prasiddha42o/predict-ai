@@ -1,24 +1,33 @@
 """Alert generation -- section 19 of the PRD: fire when a threshold is crossed.
 
-Alerts fire on *transition*, not on every reading: a machine sitting at 90%
-failure probability for an hour should produce one alert a technician can act
-on, not one per sensor tick. The rule is simple -- if there is already an
-unacknowledged alert of the same (machine, kind), don't create another one.
-Acknowledging closes the episode and lets the next crossing raise a fresh one.
+An alert is an *episode*, not a reading: a machine sitting at 90% failure
+probability for an hour produces one alert a technician can act on, not one
+per sensor tick. Its lifecycle:
 
-Two exceptions keep that deduplication from hiding anything:
+* **raised** when a reading first warrants an alert of that (machine, kind)
+  and no unresolved one exists;
+* **escalated** in place if the open alert is a WARNING and the situation is
+  now CRITICAL (an engine's RUL dropping from 40 to 5 cycles) -- severity,
+  message and timestamp updated, and any acknowledgement cleared, because a
+  worse situation needs fresh attention;
+* **acknowledged** by a person ("I'm on it") -- which does *not* close it. It
+  used to: an acknowledged alert then re-fired on the very next reading while
+  the condition persisted, and an unacknowledged one stayed "active" forever
+  after the machine had recovered;
+* **resolved** automatically after `RESOLVE_AFTER_CLEAR_READINGS` consecutive
+  readings that no longer warrant it. Requiring several readings, not one,
+  keeps a signal hovering at its threshold from raising and resolving an alert
+  on alternate ticks.
 
-* **Escalation.** If the open alert is a WARNING and the situation is now
-  CRITICAL (an engine's RUL dropping from 40 to 5 cycles), the open alert is
-  escalated in place -- severity, message and timestamp updated -- rather than
-  the critical reading being swallowed by the earlier warning.
-* **Anomaly alerts need an anomaly.** They fire only when the Isolation Forest
-  or the autoencoder actually crossed its own threshold. A reading can be
-  CRITICAL purely on failure probability while both detectors see nothing
-  unusual; that must not produce an "unusual sensor pattern" alert.
+Anomaly alerts need an anomaly: they fire only when the Isolation Forest or
+the autoencoder actually crossed its own threshold. A reading can be CRITICAL
+purely on failure probability while both detectors see nothing unusual; that
+must not produce an "unusual sensor pattern" alert.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -71,49 +80,66 @@ def _failure_recommended_action(explanation: dict | None) -> str:
 _SEVERITY_RANK = {AlertSeverity.WARNING: 1, AlertSeverity.CRITICAL: 2}
 
 
-def _open_alert(db: Session, machine_id: int, kind: AlertKind) -> Alert | None:
-    return db.scalar(
+#: Consecutive clear readings before an open alert resolves itself (~15 s at
+#: the simulator's 3 s tick).
+RESOLVE_AFTER_CLEAR_READINGS = 5
+
+
+@dataclass
+class AlertEvent:
+    """Something that happened to an alert, for the live feed."""
+
+    action: str  # raised | escalated | resolved | acknowledged
+    alert: Alert
+
+
+@dataclass
+class _Finding:
+    severity: AlertSeverity
+    message: str
+    recommended_action: str
+
+
+def _open_alerts(db: Session, machine_id: int) -> dict[AlertKind, Alert]:
+    """Unresolved alerts for a machine, newest per kind."""
+    rows = db.scalars(
         select(Alert)
-        .where(
-            Alert.machine_id == machine_id,
-            Alert.kind == kind,
-            Alert.acknowledged.is_(False),
-        )
-        .order_by(Alert.ts.desc())
-        .limit(1)
-    )
+        .where(Alert.machine_id == machine_id, Alert.resolved_at.is_(None))
+        .order_by(Alert.ts.desc(), Alert.id.desc())
+    ).all()
+    open_by_kind: dict[AlertKind, Alert] = {}
+    for alert in rows:
+        open_by_kind.setdefault(alert.kind, alert)
+    return open_by_kind
 
 
 def _raise_or_escalate(
-    db: Session,
-    machine: Machine,
-    kind: AlertKind,
-    severity: AlertSeverity,
-    message: str,
-    recommended_action: str,
-) -> Alert | None:
-    """Create a new alert, escalate an open lower-severity one, or do nothing.
-
-    Returns the alert that was created or escalated, or None if an open alert
-    of the same kind and at least this severity already covers it.
-    """
-    existing = _open_alert(db, machine.id, kind)
+    db: Session, machine: Machine, kind: AlertKind, finding: _Finding, existing: Alert | None
+) -> AlertEvent | None:
+    """Create a new alert, escalate an open lower-severity one, or just keep it open."""
     if existing is None:
         alert = Alert(
             machine_id=machine.id,
-            severity=severity,
+            machine=machine,
+            ts=utcnow(),
+            severity=finding.severity,
             kind=kind,
-            message=message,
-            recommended_action=recommended_action,
+            message=finding.message,
+            recommended_action=finding.recommended_action,
+            acknowledged=False,
+            clear_streak=0,
         )
         db.add(alert)
-        return alert
-    if _SEVERITY_RANK[severity] > _SEVERITY_RANK[existing.severity]:
-        existing.severity = severity
-        existing.message = message
-        existing.recommended_action = recommended_action
+        return AlertEvent("raised", alert)
+    existing.clear_streak = 0  # the condition is still there
+    if _SEVERITY_RANK[finding.severity] > _SEVERITY_RANK[existing.severity]:
+        existing.severity = finding.severity
+        existing.message = finding.message
+        existing.recommended_action = finding.recommended_action
         existing.ts = utcnow()
-        return existing
+        existing.acknowledged = False
+        existing.acknowledged_at = None
+        return AlertEvent("escalated", existing)
     return None
 
 
@@ -136,28 +162,18 @@ def anomaly_detectors_flagged(explanation: dict | None) -> list[tuple[str, float
     return flagged
 
 
-def maybe_create_alerts(db: Session, machine: Machine, prediction: Prediction) -> list[Alert]:
-    """Create or escalate any alerts this prediction warrants. Does not commit."""
-    changed: list[Alert] = []
-
+def _findings(prediction: Prediction) -> dict[AlertKind, _Finding]:
+    """The alerts this one prediction warrants, by kind."""
+    findings: dict[AlertKind, _Finding] = {}
     if prediction.status in (HealthStatus.NORMAL, HealthStatus.UNKNOWN):
-        return changed
-
-    def add(alert: Alert | None) -> None:
-        if alert is not None:
-            changed.append(alert)
+        return findings
 
     # Milling: the classifier predicted a failure. Always critical.
     if prediction.failure_probability is not None and prediction.status == HealthStatus.CRITICAL:
-        add(
-            _raise_or_escalate(
-                db,
-                machine,
-                AlertKind.FAILURE_PROBABILITY,
-                AlertSeverity.CRITICAL,
-                f"Failure probability has reached {prediction.failure_probability * 100:.0f}%.",
-                _failure_recommended_action(prediction.explanation),
-            )
+        findings[AlertKind.FAILURE_PROBABILITY] = _Finding(
+            AlertSeverity.CRITICAL,
+            f"Failure probability has reached {prediction.failure_probability * 100:.0f}%.",
+            _failure_recommended_action(prediction.explanation),
         )
 
     # Milling: an anomaly detector actually fired. A warning on its own -- it
@@ -168,36 +184,57 @@ def maybe_create_alerts(db: Session, machine: Machine, prediction: Prediction) -
         detail = " and ".join(
             f"{name} ({score:.3g} vs threshold {threshold:.3g})" for name, score, threshold in flagged
         )
-        add(
-            _raise_or_escalate(
-                db,
-                machine,
-                AlertKind.ANOMALY_SCORE,
-                AlertSeverity.WARNING,
-                f"Unusual sensor pattern flagged by {detail}.",
-                f"Inspect: {', '.join(signals[:3])}." if signals else _DEFAULT_ACTION,
-            )
+        findings[AlertKind.ANOMALY_SCORE] = _Finding(
+            AlertSeverity.WARNING,
+            f"Unusual sensor pattern flagged by {detail}.",
+            f"Inspect: {', '.join(signals[:3])}." if signals else _DEFAULT_ACTION,
         )
 
     # Turbofan: remaining useful life. Severity follows the RUL band, so a
     # warning escalates to critical as the engine approaches failure.
     if prediction.rul_cycles is not None:
-        severity = (
-            AlertSeverity.CRITICAL
-            if prediction.status == HealthStatus.CRITICAL
-            else AlertSeverity.WARNING
+        critical = prediction.status == HealthStatus.CRITICAL
+        findings[AlertKind.RUL] = _Finding(
+            AlertSeverity.CRITICAL if critical else AlertSeverity.WARNING,
+            f"Estimated remaining useful life: {prediction.rul_cycles:.0f} cycles.",
+            "Remove from service and inspect." if critical else "Schedule maintenance inspection.",
         )
-        add(
-            _raise_or_escalate(
-                db,
-                machine,
-                AlertKind.RUL,
-                severity,
-                f"Estimated remaining useful life: {prediction.rul_cycles:.0f} cycles.",
-                "Remove from service and inspect."
-                if severity == AlertSeverity.CRITICAL
-                else "Schedule maintenance inspection.",
-            )
-        )
+    return findings
 
-    return changed
+
+def evaluate_alerts(db: Session, machine: Machine, prediction: Prediction) -> list[AlertEvent]:
+    """Raise, escalate or resolve this machine's alerts for one new prediction.
+
+    Does not commit. Returns what changed, for the live feed.
+    """
+    findings = _findings(prediction)
+    open_by_kind = _open_alerts(db, machine.id)
+    events: list[AlertEvent] = []
+
+    for kind, finding in findings.items():
+        event = _raise_or_escalate(db, machine, kind, finding, open_by_kind.get(kind))
+        if event is not None:
+            events.append(event)
+
+    # Open alerts this reading no longer supports ("unknown" counts as clear:
+    # a replaced engine starting a new run has nothing wrong with it yet).
+    for kind, alert in open_by_kind.items():
+        if kind in findings:
+            continue
+        alert.clear_streak += 1
+        if alert.clear_streak >= RESOLVE_AFTER_CLEAR_READINGS:
+            alert.resolved_at = utcnow()
+            events.append(AlertEvent("resolved", alert))
+
+    return events
+
+
+def event_message(event: AlertEvent) -> dict:
+    """The /ws/live message for an alert event (same alert shape as GET /alerts)."""
+    from app.schemas import AlertOut
+
+    return {
+        "type": "alert",
+        "event": event.action,
+        "alert": AlertOut.model_validate(event.alert).model_dump(mode="json"),
+    }

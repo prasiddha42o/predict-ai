@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import type { Alert, HealthStatus, MachineSummary } from "@/lib/types";
+import type { Alert, HealthStatus, LiveAlertEvent, MachineSummary } from "@/lib/types";
 import { useLiveFeed } from "@/lib/useLiveFeed";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { HealthBadge } from "@/components/HealthBadge";
@@ -13,33 +13,46 @@ export default function DashboardPage() {
   const [machines, setMachines] = useState<MachineSummary[] | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const { ticksByMachine, connected } = useLiveFeed();
+  // Alerts arrive over the WebSocket the moment the backend raises,
+  // escalates, resolves or acknowledges one -- this list is everything not
+  // yet resolved. It used to be polled every 10 s, so a new critical alert
+  // could sit unseen for up to 10 s and a recovered machine's alert never left.
+  const onAlert = useCallback((event: LiveAlertEvent) => {
+    setAlerts((prev) => applyAlertEvent(prev, event));
+  }, []);
+  const { ticksByMachine, connected } = useLiveFeed(onAlert);
 
-  function refreshAlerts() {
-    api.listAlerts(true).then(setAlerts).catch(() => {});
-  }
+  const refreshAlerts = useCallback(() => {
+    api
+      .listAlerts({ state: "open" })
+      .then((page) => setAlerts(sortOpen(page.items)))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     api
       .listMachines()
       .then(setMachines)
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-    refreshAlerts();
-    // Alerts are created server-side as a side effect of scoring -- poll
-    // rather than push a dedicated WS message for them, since they're
-    // low-frequency compared to the sensor tick rate.
-    const interval = setInterval(refreshAlerts, 10_000);
-    return () => clearInterval(interval);
   }, []);
+
+  // A slow resync on top of the push, and a fresh one after every reconnect:
+  // events sent while the socket was down are otherwise lost.
+  useEffect(() => {
+    if (!connected) return;
+    refreshAlerts();
+    const interval = setInterval(refreshAlerts, 60_000);
+    return () => clearInterval(interval);
+  }, [connected, refreshAlerts]);
 
   async function handleAcknowledge(id: number) {
     try {
-      await api.acknowledgeAlert(id);
+      const updated = await api.acknowledgeAlert(id);
+      setAlerts((prev) => applyAlertEvent(prev, { type: "alert", event: "acknowledged", alert: updated }));
       setError(null);
     } catch (err) {
       setError(`Could not acknowledge alert: ${err instanceof Error ? err.message : String(err)}`);
     }
-    refreshAlerts();
   }
 
   // Live ticks overlay the REST snapshot -- same merge the detail page uses.
@@ -105,9 +118,14 @@ export default function DashboardPage() {
       </div>
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-ink-secondary">
-          Active alerts {alerts.length > 0 && `(${alerts.length})`}
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-medium text-ink-secondary">
+            Open alerts {alerts.length > 0 && `(${alerts.length})`}
+          </h2>
+          <Link href="/alerts" className="text-sm text-series-1 hover:underline">
+            Alert history →
+          </Link>
+        </div>
         <AlertsPanel alerts={alerts} onAcknowledge={handleAcknowledge} />
       </section>
 
@@ -163,5 +181,20 @@ export default function DashboardPage() {
         )}
       </section>
     </main>
+  );
+}
+
+function applyAlertEvent(alerts: Alert[], { event, alert }: LiveAlertEvent): Alert[] {
+  const rest = alerts.filter((a) => a.id !== alert.id);
+  return event === "resolved" ? rest : sortOpen([...rest, alert]);
+}
+
+// Open alerts: needs-attention first, then newest first.
+function sortOpen(alerts: Alert[]): Alert[] {
+  return [...alerts].sort(
+    (a, b) =>
+      Number(a.state !== "active") - Number(b.state !== "active") ||
+      b.ts.localeCompare(a.ts) ||
+      b.id - a.id
   );
 }

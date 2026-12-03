@@ -48,6 +48,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # The alert history page pages with it (app/routers/alerts.py).
+    expose_headers=["X-Total-Count"],
 )
 
 app.include_router(machines.router)

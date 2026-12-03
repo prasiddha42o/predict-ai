@@ -5,14 +5,22 @@ means.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.alerts import maybe_create_alerts
+from app.alerts import AlertEvent, evaluate_alerts
 from app.ml.inference_milling import score_milling_reading
 from app.ml.inference_turbofan import score_turbofan_window
 from app.ml.registry import ModelRegistry
 from app.models import HealthStatus, Machine, MachineType, Prediction, SensorReading, utcnow
+
+
+class ScoredReading(NamedTuple):
+    prediction: Prediction
+    #: Alerts raised, escalated or resolved by this reading.
+    alert_events: list[AlertEvent]
 
 
 def current_run_readings(db: Session, machine_id: int, window: int) -> list[SensorReading]:
@@ -51,7 +59,8 @@ def score_and_store(
     payload: dict,
     cycle: int | None,
     registry: ModelRegistry,
-) -> Prediction:
+) -> ScoredReading:
+    """Store one reading, score it, update the machine's alerts, commit."""
     reading = SensorReading(machine_id=machine.id, cycle=cycle, payload=payload)
     db.add(reading)
     db.flush()  # assigns reading.id without committing yet
@@ -75,7 +84,7 @@ def score_and_store(
     )
     db.add(prediction)
     db.flush()
-    maybe_create_alerts(db, machine, prediction)
+    events = evaluate_alerts(db, machine, prediction)
     db.commit()
     db.refresh(prediction)
-    return prediction
+    return ScoredReading(prediction, events)

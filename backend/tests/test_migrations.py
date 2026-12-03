@@ -61,7 +61,7 @@ def test_legacy_create_all_database_is_adopted_and_upgraded():
         assert _revision() == _head()
         assert _diff() == []
         indexes = {i["name"] for i in inspect(engine).get_indexes("alerts")}
-        assert "ix_alerts_machine_id_kind_acknowledged" in indexes
+        assert "ix_alerts_machine_id_resolved_at" in indexes
         with engine.connect() as conn:  # data survived
             assert conn.execute(text("SELECT name FROM machines")).scalar_one() == "old"
     finally:

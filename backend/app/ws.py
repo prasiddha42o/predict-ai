@@ -2,7 +2,14 @@
 
 One simulator state per machine, ticked every `settings.simulator_interval_seconds`
 by a single background task started at app startup. Every connected WebSocket
-client receives every tick as JSON: `{machine_id, reading, prediction}`. One
+client receives every message as JSON, tagged by `type`:
+
+* `{"type": "tick", machine_id, reading, prediction, ...}` -- every reading;
+* `{"type": "alert", "event", "alert"}` -- an alert raised, escalated,
+  resolved or acknowledged, so dashboards show it the moment it happens
+  instead of on their next poll.
+
+One
 broadcast loop fanned out to whoever is connected, not per-client polling --
 Redis pub/sub is the natural next step if this ever needs to run behind more
 than one backend process, but for one process an in-memory fan-out is enough.
@@ -17,10 +24,13 @@ import random
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import anyio
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.alerts import event_message
 from app.config import get_settings
 from app.db import SessionLocal
 from app.ml.registry import get_registry
@@ -122,6 +132,7 @@ def _reading_to_payload(machine: Machine, reading: dict) -> tuple[dict, int | No
 
 def _tick_message(machine: Machine, payload: dict, cycle: int | None, prediction) -> dict:
     return {
+        "type": "tick",
         "machine_id": machine.id,
         "machine_name": machine.name,
         "machine_type": machine.machine_type.value,
@@ -162,12 +173,15 @@ def _tick_all_machines(registry) -> list[dict]:
             try:
                 state = _get_sim_state(machine, db)
                 payload, cycle = _reading_to_payload(machine, state.tick())
-                prediction = score_and_store(db, machine, payload, cycle, registry)
+                prediction, alert_events = score_and_store(db, machine, payload, cycle, registry)
+                tick = _tick_message(machine, payload, cycle, prediction)
+                alerts = [event_message(e) for e in alert_events]
             except Exception:
                 db.rollback()
                 logger.exception("simulator: failed to tick machine %s", machine.id)
                 continue
-            messages.append(_tick_message(machine, payload, cycle, prediction))
+            messages.append(tick)
+            messages.extend(alerts)
     finally:
         db.close()
     return messages
@@ -180,7 +194,23 @@ async def run_simulator_tick(registry) -> int:
         await manager.broadcast(message)
     global last_tick_at
     last_tick_at = datetime.now(timezone.utc)
-    return len(messages)
+    return sum(1 for m in messages if m["type"] == "tick")
+
+
+def broadcast_from_thread(messages: list[dict]) -> None:
+    """Broadcast from a sync endpoint (running in a worker thread).
+
+    Best effort: the write it reports on has already been committed, so a
+    failed push must not turn a successful request into an error -- the
+    dashboard's periodic resync will catch it up.
+    """
+    if not messages or not manager.has_connections:
+        return
+    try:
+        for message in messages:
+            anyio.from_thread.run(manager.broadcast, message)
+    except Exception:
+        logger.exception("could not push %d live message(s)", len(messages))
 
 
 #: Prune old history every this many ticks (~5 min at the default 3 s).
