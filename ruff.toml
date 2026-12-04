@@ -1,0 +1,22 @@
+# Python lint for ml/, scripts/, backend/ and tests/. Notebooks are research
+# records with committed outputs, and are not linted.
+target-version = "py311"
+line-length = 100
+extend-exclude = ["notebooks", "**/.venv*", "frontend"]
+
+[lint]
+# pycodestyle errors/warnings, pyflakes, import sorting, bugbear.
+select = ["E", "W", "F", "I", "B"]
+# B008: FastAPI's `Depends(...)`/`Query(...)` defaults are the framework's idiom.
+ignore = ["B008"]
+
+[lint.per-file-ignores]
+# Scripts and test conftests put the repo root on sys.path before importing.
+"scripts/*" = ["E402"]
+"tests/conftest.py" = ["E402"]
+"backend/tests/conftest.py" = ["E402"]
+# Alembic generates these; their imports follow its template.
+"backend/alembic/versions/*" = ["I001", "E501", "W291"]
+
+[lint.isort]
+known-first-party = ["app", "ml"]

@@ -5,7 +5,8 @@ from __future__ import annotations
 
 def _create_milling_machine(client, quality_type="L"):
     r = client.post(
-        "/machines", json={"name": "Machine #1", "machine_type": "milling", "quality_type": quality_type}
+        "/machines",
+        json={"name": "Machine #1", "machine_type": "milling", "quality_type": quality_type},
     )
     assert r.status_code == 201
     return r.json()["id"]

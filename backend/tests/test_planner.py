@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -52,7 +53,7 @@ def test_rul_failure_probability_matches_the_reported_interval():
     assert p(40) == pytest.approx(0.5)
     assert p(55) == pytest.approx(0.9)
     assert p(0) == 0.0 and p(125) == 1.0
-    assert all(p(a) <= p(b) for a, b in zip(range(0, 100), range(1, 101)))
+    assert all(p(a) <= p(b) for a, b in pairwise(range(0, 101)))
     # degenerate range (prediction clipped at 0) still works
     assert rul_hybrid.failure_probability_within(5, 0, 0, 3)[0] == 1.0
 

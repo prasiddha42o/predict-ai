@@ -10,7 +10,6 @@ from __future__ import annotations
 from app.ml.inference_milling import score_milling_reading
 from app.ml.inference_turbofan import score_turbofan_window
 from app.ml.registry import get_registry
-
 from ml import cmapss as C
 
 registry = get_registry()

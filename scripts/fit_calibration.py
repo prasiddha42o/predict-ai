@@ -18,7 +18,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import numpy as np  # noqa: E402
 import xgboost as xgb  # noqa: E402
 
 from ml import calibration as K  # noqa: E402

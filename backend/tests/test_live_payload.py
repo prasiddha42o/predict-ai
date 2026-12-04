@@ -20,7 +20,9 @@ class _Socket:
 def test_live_ticks_include_explanation_prediction_id_and_cycle(client):
     mill = client.post("/machines", json={"name": "Mill A", "machine_type": "milling",
                                           "quality_type": "L"}).json()["id"]
-    eng = client.post("/machines", json={"name": "Engine A", "machine_type": "turbofan"}).json()["id"]
+    eng = client.post(
+        "/machines", json={"name": "Engine A", "machine_type": "turbofan"}
+    ).json()["id"]
     ws._sim_states.clear()
     sock = _Socket()
     ws.manager._connections.clear()

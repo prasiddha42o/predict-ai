@@ -74,7 +74,8 @@ def main() -> int:
     out.write_text(json.dumps(_json_safe(result), indent=2, allow_nan=False) + "\n")
 
     def row(name, m):
-        return f"  {name:<14} rmse {m['rmse']:6.2f}  mae {m['mae']:6.2f}  nasa {m['nasa_score']:8.1f}  n={m['n']}"
+        return (f"  {name:<14} rmse {m['rmse']:6.2f}  mae {m['mae']:6.2f}  "
+                f"nasa {m['nasa_score']:8.1f}  n={m['n']}")
 
     print("Overall")
     print(row("LSTM", result["overall"]["lstm"]))
@@ -82,7 +83,8 @@ def main() -> int:
     gap = result["rmse_gap_lstm_minus_ridge"]
     print(f"  RMSE(LSTM) - RMSE(Ridge): {gap['median']:+.2f}, 95% CI "
           f"[{gap['ci95'][0]:+.2f}, {gap['ci95'][1]:+.2f}]")
-    for s_l, s_r in zip(result["by_stage"]["lstm"], result["by_stage"]["ridge_window"]):
+    stages = zip(result["by_stage"]["lstm"], result["by_stage"]["ridge_window"], strict=True)
+    for s_l, s_r in stages:
         print(f"True RUL {s_l['stage']}")
         print(row("LSTM", s_l))
         print(row("Ridge window", s_r))

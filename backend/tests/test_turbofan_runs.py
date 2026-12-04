@@ -50,7 +50,7 @@ def test_rul_follows_the_new_run_after_the_replay_loops(client):
 
     # Once a full window exists, predictions track the new run exactly as
     # they did the first time, instead of freezing on the old run's end.
-    for a, b in zip(first_run[29:], second_run[29:]):
+    for a, b in zip(first_run[29:], second_run[29:], strict=True):
         assert abs(a["rul_cycles"] - b["rul_cycles"]) < 1e-3
 
 

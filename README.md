@@ -5,8 +5,11 @@ researched, evaluated and selected in notebooks before any application code exis
 The FastAPI backend and Next.js dashboard were built *around* those trained models
 afterwards, not the other way round.
 
-**Status:** ML research complete (10/10 notebooks, 4 production models) — backend,
-frontend, Docker and CI all built and running against them.
+**Status:** ML research complete (10/10 notebooks, 4 production models). Backend,
+dashboard, Docker stack and CI are built around them: live scoring, self-resolving
+alerts, a cost-ranked maintenance planner, what-if analysis, analytics and drift
+monitoring. Architecture: [`docs/architecture.md`](docs/architecture.md); one model card
+per model in [`docs/model_cards/`](docs/model_cards).
 
 ---
 
@@ -173,6 +176,32 @@ except tool wear, which differs by design (tools are replaced before the failure
 
 ---
 
+## From prediction to decision
+
+- **Alerts are episodes, pushed live.** One alert per machine and kind while the
+  condition lasts; a warning escalates to critical in place, and the alert resolves
+  itself after 5 consecutive clear readings. Acknowledging means "someone is on it" and
+  does not close it. Every change is pushed over the WebSocket, and `/alerts` keeps the
+  full history with filters.
+- **The planner ranks by expected cost.** Expected cost of leaving a machine running =
+  P(failure) x cost of an unplanned failure; service when that beats a planned visit.
+  The classifier's raw probabilities could not be used for this: they are squeezed toward
+  the middle, and raw scores of 2-5% belong to readings that failed 0.8% of the time,
+  below the 2% break-even. Isotonic calibration fitted on validation
+  (`scripts/fit_calibration.py`) fixes that: on test, acting on calibrated risk above
+  break-even reproduces the tuned alert threshold's cost exactly (3,150), while raw
+  scores at break-even cost 31% more. Engines use P(failure within N cycles) from the
+  RUL range, which tracks observed rates on test engines (21.9% predicted vs 25.0% at 30
+  cycles).
+- **What-if.** Move a milling machine's sensors, or shift an engine's sensors across its
+  last 30 cycles, and see status, risk and the planner's recommendation change, from
+  the same models, with nothing stored.
+- **Analytics.** Time to acknowledge and to clear per alert kind, the share of alerts
+  that cleared before anyone looked (noise worth tuning out), and maintenance cost per
+  month and per machine.
+
+---
+
 ## Repository layout
 
 ```
@@ -181,37 +210,43 @@ predictai/
 ├── ml/
 │   ├── paths.py             canonical paths
 │   ├── data.py              AI4I schema, feature engineering, frozen split
-│   ├── cmapss.py            C-MAPSS loading, RUL targets, engine-level split
-│   ├── viz.py               shared plot style
+│   ├── cmapss.py            C-MAPSS loading, RUL targets, engine-level split, stage metrics
+│   ├── rul_hybrid.py        stage-aware LSTM/Ridge gate, intervals, failure-within-horizon
+│   ├── calibration.py       isotonic calibration of the failure probability
+│   ├── monitoring.py        PSI, KS and out-of-range drift statistics
+│   ├── rul_artifacts.py     loads notebook 07's saved RUL models for the scripts
 │   ├── preprocessing/       feature matrix shared by training and inference
 │   ├── training/            SensorAutoencoder, RULLSTM — reused by backend inference
 │   └── evaluation/          metrics, cost model, experiment leaderboard
-├── scripts/
-│   ├── download_data.py     fetch + verify AI4I 2020
-│   └── download_cmapss.py   fetch + verify NASA C-MAPSS
+├── scripts/             data downloads; evaluate_rul, fit_rul_hybrid, fit_calibration,
+│                        build_reference_profiles (each writes an artifact under models/)
 ├── data/
 │   ├── raw/                 ai4i2020.csv, cmapss/ (FD001 train/test/RUL)
 │   └── processed/           cleaned parquet, frozen splits
 ├── models/
-│   ├── failure_classifier/  XGBoost + feature_config.json + explainability.json
+│   ├── failure_classifier/  XGBoost + feature/explainability config + calibration
 │   ├── anomaly_detector/    Isolation Forest
 │   ├── autoencoder/         PyTorch state_dict + scaler
-│   └── rul_model/           PyTorch LSTM + scaler + Ridge baseline
-├── reports/
-│   ├── figures/              all generated figures
-│   └── metrics/               one JSON per recorded experiment
-├── backend/              FastAPI inference API — see backend/README.md
-│   ├── app/                  routers, models, scoring, WebSocket simulator loop
+│   └── rul_model/           PyTorch LSTM + Ridge + scaler + hybrid_config.json
+├── reports/             figures, metrics (one JSON per experiment), analysis
+├── backend/             FastAPI service — see backend/README.md
+│   ├── app/                  routers, scoring, alerts, planner, simulator, WebSocket
 │   ├── app/ml/                model registry + inference (imports ml/ directly)
 │   ├── alembic/               migrations
-│   └── tests/                 pytest: inference pipeline + API contract
-├── frontend/             Next.js dashboard — see frontend/README.md
-│   ├── app/                   fleet dashboard, machine detail, maintenance pages
-│   ├── components/            HealthBadge, StatTile, SensorChart, AlertsPanel, ...
-│   └── lib/                   REST client, WebSocket hook, shared types
-├── docker/
-│   └── docker-compose.yml    postgres + backend + frontend
-└── .github/workflows/ci.yml  pytest + tsc + eslint + next build
+│   ├── scripts/               check_migrations.py (PostgreSQL migration check)
+│   └── tests/                 pytest: API, inference, alerts, planner, what-if, migrations
+├── frontend/            Next.js dashboard — see frontend/README.md
+│   ├── app/                   fleet, machine detail, alerts, planner, analytics,
+│   │                          monitoring, maintenance
+│   ├── components/            NavBar, WhatIfPanel, AlertsPanel, DriversPanel, charts, ...
+│   ├── lib/                   REST client, WebSocket hook, fleet filters, shared types
+│   └── __tests__/             Vitest + Testing Library
+├── tests/               unit tests for ml/
+├── docs/                architecture, model cards
+├── docker/              docker-compose.yml (postgres + backend + frontend), smoke_test.sh
+├── ruff.toml            Python lint config
+└── .github/workflows/ci.yml  ruff · ml + backend tests · migrations on PostgreSQL ·
+                              frontend lint/types/tests/build · Docker smoke test
 ```
 
 Notebooks import from `ml/` rather than redefining logic, and so does the backend —
@@ -241,7 +276,18 @@ cd backend && pip install -r requirements.txt
 python -m app.seed && uvicorn app.main:app --reload   # localhost:8000
 
 # terminal 2
-cd frontend && npm install && npm run dev               # localhost:3010
+cd frontend && npm install && npm run dev               # localhost:3000
+```
+
+**Tests and checks** (what CI runs):
+
+```bash
+pip install --extra-index-url https://download.pytorch.org/whl/cpu -r backend/requirements-dev.txt
+ruff check .
+pytest -q tests                        # ml/ unit tests
+cd backend && pytest -q                # API, inference, alerts, planner, migrations
+cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build
+docker/smoke_test.sh                   # whole stack, end to end
 ```
 
 **ML research:**
@@ -266,5 +312,6 @@ machine. Powers the failure classifier, anomaly detector and autoencoder.
 **NASA C-MAPSS Turbofan Engine Degradation Simulation** — Saxena, A., Goebel, K., Simon,
 D., Eklund, N. (2008), NASA Prognostics Center of Excellence. FD001 subset: 100 train /
 100 test engines, single operating condition, one fault mode. Powers the RUL model; the
-sensor simulator replays its real test trajectories rather than fabricating synthetic
+sensor simulator replays the real run-to-failure trajectories of the 20 training engines
+held out for validation (the LSTM never fit on them) rather than fabricating synthetic
 degradation.

@@ -32,7 +32,7 @@ def _shap_contributions(bundle, X: pd.DataFrame) -> list[dict]:
     total = float(np.abs(values).sum()) or 1.0
     contributions = [
         {"feature": f, "shap_value": float(v), "pct": round(float(v) / total * 100, 1)}
-        for f, v in zip(X.columns, values)
+        for f, v in zip(X.columns, values, strict=True)
     ]
     return sorted(contributions, key=lambda c: abs(c["pct"]), reverse=True)
 

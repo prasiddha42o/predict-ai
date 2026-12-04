@@ -85,7 +85,7 @@ def main() -> int:
     print(f"interval coverage: validation {out['validation']['interval_coverage']:.2f}, "
           f"test {t['interval_coverage']:.2f} (target {config.coverage:.2f})")
     for s_h, s_l, s_r in zip(t["hybrid"]["by_stage"], t["lstm"]["by_stage"],
-                             t["ridge_window"]["by_stage"]):
+                             t["ridge_window"]["by_stage"], strict=True):
         print(f"  true RUL {s_h['stage']:<11} MAE hybrid {s_h['mae']:5.2f}  "
               f"lstm {s_l['mae']:5.2f}  ridge {s_r['mae']:5.2f}  (n={s_h['n']})")
     print(f"\nWrote {path.relative_to(ROOT)}")

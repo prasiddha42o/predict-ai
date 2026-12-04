@@ -117,7 +117,8 @@ def test_turbofan_reading_missing_a_sensor_is_rejected_and_not_stored(client):
 def test_turbofan_unknown_sensor_and_bad_cycle_are_rejected(client):
     tid = _engine(client)
     sensors = {**{f"sensor_{i}": 1.0 for i in range(1, 22)}, "sensor_99": 1.0}
-    assert client.post(f"/machines/{tid}/score", json=_turbofan_body(sensors=sensors)).status_code == 422
+    r = client.post(f"/machines/{tid}/score", json=_turbofan_body(sensors=sensors))
+    assert r.status_code == 422
     assert client.post(f"/machines/{tid}/score", json=_turbofan_body(cycle=0)).status_code == 422
 
 
@@ -206,9 +207,9 @@ def test_ready_reports_each_dependency(client):
 
 
 def test_ready_is_503_when_the_simulator_has_died(client):
-    from app.main import app
-
     import time
+
+    from app.main import app
 
     task = app.state.simulator_task
     # The task lives on TestClient's event-loop thread; cancel it there.

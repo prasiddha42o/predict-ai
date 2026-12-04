@@ -29,6 +29,7 @@ the LSTM. The test set, scored once after fitting, is the honest check.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 
 import numpy as np
 
@@ -121,7 +122,7 @@ def fit(lstm_val, ridge_val, y_val, rul_cap: int = C.RUL_CAP) -> tuple[HybridCon
     alpha = (1 - INTERVAL_COVERAGE) / 2
     pooled = np.quantile(y_val - pred, [alpha, 1 - alpha])
     intervals = []
-    for lo, hi in zip(INTERVAL_BANDS[:-1], INTERVAL_BANDS[1:]):
+    for lo, hi in pairwise(INTERVAL_BANDS):
         mask = (pred >= lo) & (pred < hi)
         resid = y_val[mask] - pred[mask]
         # Too few validation windows in a band for stable quantiles: fall back
@@ -156,7 +157,7 @@ def failure_probability_within(horizon, pred, low, high, coverage: float = INTER
     pred, low, high = (np.atleast_1d(np.asarray(v, dtype=float)) for v in (pred, low, high))
     tail = a / (0.5 - a)  # extend each tail by this fraction of its inner segment
     out = np.empty_like(pred)
-    for i, (p, lo, hi) in enumerate(zip(pred, low, high)):
+    for i, (p, lo, hi) in enumerate(zip(pred, low, high, strict=True)):
         xs = np.array([lo - (p - lo) * tail, lo, p, hi, hi + (hi - p) * tail])
         xs = np.maximum.accumulate(xs + np.arange(5) * 1e-9)  # strictly increasing
         out[i] = np.interp(horizon, xs, [0.0, a, 0.5, 1 - a, 1.0])

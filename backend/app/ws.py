@@ -25,7 +25,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import anyio
-
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session

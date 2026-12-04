@@ -14,6 +14,7 @@ nothing that touches this dataset quietly redefines what it's measuring.
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -87,7 +88,7 @@ def add_test_rul(df: pd.DataFrame, rul_truth, cap: int | None = RUL_CAP) -> pd.D
     row of that engine.
     """
     units = sorted(df["unit"].unique())
-    truth_by_unit = dict(zip(units, np.asarray(rul_truth)))
+    truth_by_unit = dict(zip(units, np.asarray(rul_truth), strict=True))
 
     out = df.copy()
     last_cycle = out.groupby("unit")["cycle"].transform("max")
@@ -220,8 +221,9 @@ def metrics_by_stage(y_true, y_pred, bins=STAGE_BINS) -> list[dict]:
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
     rows = []
-    for lo, hi in zip(bins[:-1], bins[1:]):
+    for lo, hi in pairwise(bins):
         mask = (y_true >= lo) & (y_true < hi)
         if mask.any():
-            rows.append({"stage": f"[{lo}, {hi})", **regression_metrics(y_true[mask], y_pred[mask])})
+            metrics = regression_metrics(y_true[mask], y_pred[mask])
+            rows.append({"stage": f"[{lo}, {hi})", **metrics})
     return rows

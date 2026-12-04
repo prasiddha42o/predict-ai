@@ -182,7 +182,8 @@ def _findings(prediction: Prediction) -> dict[AlertKind, _Finding]:
     if flagged:
         signals = (prediction.explanation or {}).get("anomaly_signals") or []
         detail = " and ".join(
-            f"{name} ({score:.3g} vs threshold {threshold:.3g})" for name, score, threshold in flagged
+            f"{name} ({score:.3g} vs threshold {threshold:.3g})"
+            for name, score, threshold in flagged
         )
         findings[AlertKind.ANOMALY_SCORE] = _Finding(
             AlertSeverity.WARNING,

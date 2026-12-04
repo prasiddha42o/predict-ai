@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+# isort: off
 # xgboost MUST be imported before torch. Both bundle their own libomp.dylib on
 # macOS; if torch's copy initialises first, constructing an XGBClassifier
 # segfaults the process (no Python exception, just SIGSEGV) the moment its
@@ -30,6 +31,7 @@ import torch
 
 import joblib
 import shap
+# isort: on
 
 from app.config import MODELS_DIR
 from ml.calibration import Calibration

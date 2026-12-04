@@ -56,8 +56,8 @@ def main() -> int:
     print(f"Downloading from {UCI_URL}")
     try:
         import io
-        import zipfile
         import urllib.request
+        import zipfile
 
         with urllib.request.urlopen(UCI_URL, timeout=60) as r:
             payload = r.read()

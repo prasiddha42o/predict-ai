@@ -134,7 +134,8 @@ def _alert_analytics(alerts: list[Alert], since: datetime) -> AlertAnalytics:
     per_day: dict[date, Counter] = defaultdict(Counter)
     for a in alerts:
         per_day[a.ts.date()][a.severity] += 1
-    days = [since.date() + timedelta(days=i) for i in range((utcnow().date() - since.date()).days + 1)]
+    n_days = (utcnow().date() - since.date()).days + 1
+    days = [since.date() + timedelta(days=i) for i in range(n_days)]
     daily = [
         DailyAlerts(
             day=d,

@@ -95,3 +95,8 @@ def downgrade() -> None:
     op.drop_table('alerts')
     op.drop_table('machines')
     # ### end Alembic commands ###
+    # PostgreSQL keeps enum types after their tables are dropped, and the next
+    # `upgrade` then fails creating them again ("type already exists").
+    # Found by scripts/check_migrations.py; SQLite has no enum types.
+    for enum_name in ("healthstatus", "alertseverity", "alertkind", "machinetype"):
+        sa.Enum(name=enum_name).drop(op.get_bind(), checkfirst=True)

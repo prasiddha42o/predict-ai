@@ -42,7 +42,7 @@ def test_backend_serves_exactly_the_evaluated_hybrid():
     assert bundle.hybrid is not None
     _, test, truth = C.load_subset("FD001")
     preds, lows, highs = [], [], []
-    for unit, g in test.sort_values("cycle").groupby("unit"):
+    for _unit, g in test.sort_values("cycle").groupby("unit"):
         rows = g[bundle.features].to_dict("records")
         if len(rows) < bundle.window:  # the script front-pads these; the API won't guess
             rows = [rows[0]] * (bundle.window - len(rows)) + rows
@@ -55,7 +55,7 @@ def test_backend_serves_exactly_the_evaluated_hybrid():
     want = SAVED["test"]["hybrid"]["overall"]
     assert got["rmse"] == pytest.approx(want["rmse"], abs=1e-3)
     assert got["nasa_score"] == pytest.approx(want["nasa_score"], rel=1e-4)
-    assert all(lo <= p <= hi for lo, p, hi in zip(lows, preds, highs))
+    assert all(lo <= p <= hi for lo, p, hi in zip(lows, preds, highs, strict=True))
 
 
 def test_hybrid_beats_both_parents_on_the_recorded_test_set():

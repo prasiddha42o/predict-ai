@@ -19,14 +19,15 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.migrations import upgrade_database
-from app.models import MaintenanceRecord, Machine, MachineType
+from app.models import Machine, MachineType, MaintenanceRecord
 
 MILLING_QUALITY_MIX = ["L"] * 9 + ["M"] * 6 + ["H"] * 3  # matches AI4I's own 6:3:1-ish tiering
 N_TURBOFAN = 6
 
 _MAINTENANCE_SAMPLE = [
     ("Excess tool wear", "Replaced end mill tool", "end mill bit", "A. Rai", 120.0),
-    ("Elevated vibration flagged by anomaly detector", "Inspected spindle bearing", None, "S. Gurung", 85.5),
+    ("Elevated vibration flagged by anomaly detector", "Inspected spindle bearing", None,
+     "S. Gurung", 85.5),
     ("Overstrain alert", "Reduced feed rate, replaced worn tool", "end mill bit", "A. Rai", 145.0),
     ("Routine inspection", "No issue found", None, "P. Shrestha", 40.0),
 ]
@@ -43,7 +44,9 @@ def seed() -> None:
         machines: list[Machine] = []
         for i, quality in enumerate(MILLING_QUALITY_MIX, start=1):
             machines.append(
-                Machine(name=f"Machine #{i}", machine_type=MachineType.MILLING, quality_type=quality)
+                Machine(
+                    name=f"Machine #{i}", machine_type=MachineType.MILLING, quality_type=quality
+                )
             )
         for i in range(1, N_TURBOFAN + 1):
             machines.append(Machine(name=f"Engine #{i}", machine_type=MachineType.TURBOFAN))

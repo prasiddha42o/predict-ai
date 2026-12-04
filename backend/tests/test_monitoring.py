@@ -129,7 +129,8 @@ def test_training_like_fleet_is_stable(client):
 
 def test_recalibrated_temperature_sensor_is_flagged(client):
     _seed_milling(600, air_shift=8.0)  # every temperature reads 8 K high
-    features = {f["feature"]: f for f in client.get("/monitoring/drift").json()["milling"]["features"]}
+    milling = client.get("/monitoring/drift").json()["milling"]
+    features = {f["feature"]: f for f in milling["features"]}
     assert features["air_temp_k"]["status"] == "out_of_range"
     assert features["process_temp_k"]["status"] == "out_of_range"
     assert features["torque_nm"]["status"] in ("stable", "moderate")

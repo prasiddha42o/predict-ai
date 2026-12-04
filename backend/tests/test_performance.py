@@ -59,7 +59,8 @@ def test_batched_lstm_after_xgboost_and_sklearn_does_not_hang():
         from ml.preprocessing.tabular import to_model_matrix
         reg = get_registry()
         df = D.engineer_features(D.load_raw())
-        reg.failure_classifier.model.predict_proba(to_model_matrix(df, reg.failure_classifier.features))
+        fc = reg.failure_classifier
+        fc.model.predict_proba(to_model_matrix(df, fc.features))
         reg.anomaly_detector.model.score_samples(to_model_matrix(df, reg.anomaly_detector.features))
         b = reg.rul_model
         with torch.no_grad():

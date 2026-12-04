@@ -25,7 +25,6 @@ sys.path[:0] = [str(ROOT), str(ROOT / "backend")]
 os.environ.setdefault("DATABASE_URL", "sqlite://")  # registry import needs settings
 
 from app.ml.registry import get_registry  # noqa: E402  (xgboost before torch)
-
 from ml import cmapss as C  # noqa: E402
 from ml import data as D  # noqa: E402
 from ml.monitoring import feature_profile  # noqa: E402

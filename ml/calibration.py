@@ -22,6 +22,7 @@ pickle, and the backend loads it as plain JSON.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
@@ -56,7 +57,7 @@ def reliability(prob, y_true, bins=(0, 0.02, 0.05, 0.2, 0.5, 0.8, 1.0001)) -> li
     """Mean predicted vs observed failure rate per probability band."""
     prob, y_true = np.asarray(prob, dtype=float), np.asarray(y_true, dtype=float)
     rows = []
-    for lo, hi in zip(bins[:-1], bins[1:]):
+    for lo, hi in pairwise(bins):
         m = (prob >= lo) & (prob < hi)
         if m.any():
             rows.append({"lo": lo, "hi": min(hi, 1.0), "n": int(m.sum()),

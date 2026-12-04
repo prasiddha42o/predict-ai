@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session, aliased
 from app.db import get_db
 from app.models import Machine, Prediction, SensorReading
 from app.schemas import MachineCreate, MachineOut, MachineSummary, PredictionOut, ReadingOut
-
 from app.security import require_api_key
 
 router = APIRouter(prefix="/machines", tags=["machines"])
