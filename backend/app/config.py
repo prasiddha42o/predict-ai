@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     #: this off and builds its schema directly.
     run_migrations_on_startup: bool = True
 
+    # Maintenance planner (app/planner.py). Business inputs, not modelling
+    # ones: the defaults keep the 50:1 ratio the failure classifier's alert
+    # threshold was tuned with (ml/evaluation/metrics.py), in the same units
+    # as the maintenance log's `cost`. Set them to your real numbers.
+    #: An unplanned failure: downtime, scrap, emergency repair.
+    cost_unplanned_failure: float = 5000.0
+    #: A planned inspection/service visit.
+    cost_planned_maintenance: float = 100.0
+    #: Turbofans: plan for failures within this many cycles.
+    planning_horizon_cycles: int = 30
+
 
 @lru_cache
 def get_settings() -> Settings:

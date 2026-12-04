@@ -207,3 +207,79 @@ export interface DriftReport {
   milling: DriftSection;
   turbofan: DriftSection;
 }
+
+// GET /planner -- see backend/app/planner.py.
+export type PlanRecommendation = "service_now" | "monitor" | "no_action" | "no_estimate";
+
+export interface PlanRow {
+  machine_id: number;
+  machine_name: string;
+  machine_type: MachineType;
+  status: HealthStatus | null;
+  risk_basis: string;
+  failure_probability: number | null;
+  rul_cycles: number | null;
+  expected_failure_cost: number | null;
+  net_saving_if_serviced: number | null;
+  recommendation: PlanRecommendation;
+  open_alerts: number;
+  last_maintenance_date: string | null;
+  latest_prediction_ts: string | null;
+}
+
+export interface Plan {
+  cost_unplanned_failure: number;
+  cost_planned_maintenance: number;
+  horizon_cycles: number;
+  break_even_probability: number;
+  calibrated: boolean;
+  expected_failure_cost_total: number;
+  machines_to_service: number;
+  expected_saving_if_serviced: number;
+  rows: PlanRow[];
+}
+
+export interface PlanQuery {
+  failure_cost?: number;
+  maintenance_cost?: number;
+  horizon_cycles?: number;
+}
+
+// GET /analytics -- see backend/app/routers/analytics.py.
+export interface KindOutcome {
+  kind: AlertKind;
+  raised: number;
+  active: number;
+  acknowledged: number;
+  resolved: number;
+  resolved_unacknowledged: number;
+  median_minutes_to_acknowledge: number | null;
+  median_minutes_to_resolve: number | null;
+}
+
+export interface MachineValue {
+  machine_id: number;
+  machine_name: string;
+  value: number;
+}
+
+export interface Analytics {
+  days: number;
+  since: string;
+  alerts: {
+    total: number;
+    open: number;
+    by_kind: KindOutcome[];
+    daily: { day: string; warning: number; critical: number }[];
+    top_machines: MachineValue[];
+  };
+  maintenance: {
+    records: number;
+    total_cost: number;
+    median_cost: number | null;
+    monthly: { month: string; milling: number; turbofan: number; records: number }[];
+    top_machines_by_cost: MachineValue[];
+    followed_alert_share: number | null;
+    alert_lead_days: number;
+  };
+}

@@ -7,11 +7,14 @@
 import type {
   Alert,
   AlertQuery,
+  Analytics,
   DriftReport,
   MachineSummary,
   MaintenanceRecord,
   MaintenanceRecordInput,
   Page,
+  Plan,
+  PlanQuery,
   Prediction,
   Reading,
 } from "./types";
@@ -59,6 +62,8 @@ export const api = {
     request<Prediction[]>(`/machines/${id}/predictions?limit=${limit}`),
 
   getDrift: (hours = 1) => request<DriftReport>(`/monitoring/drift?hours=${hours}`),
+  getPlan: (query: PlanQuery = {}) => request<Plan>(`/planner${queryString(query)}`),
+  getAnalytics: (days = 90) => request<Analytics>(`/analytics?days=${days}`),
 
   listAlerts: (query: AlertQuery = {}) => requestPage<Alert>(`/alerts${queryString(query)}`),
   acknowledgeAlert: (id: number) =>

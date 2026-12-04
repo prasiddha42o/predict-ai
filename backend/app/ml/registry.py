@@ -32,6 +32,7 @@ import joblib
 import shap
 
 from app.config import MODELS_DIR
+from ml.calibration import Calibration
 from ml.rul_hybrid import HybridConfig
 from ml.training.autoencoder import SensorAutoencoder
 from ml.training.rul_lstm import RULLSTM
@@ -47,6 +48,9 @@ class FailureClassifierBundle:
     #: the model (~9 ms here) -- it was being rebuilt for every single
     #: reading, which was ~45% of the time it took to score one.
     explainer: Any = None
+    #: Maps raw scores to observed failure rates (ml/calibration.py). Used
+    #: wherever a probability is multiplied by a cost; None if not fitted.
+    calibration: Calibration | None = None
 
 
 @dataclass
@@ -93,12 +97,19 @@ def _load_failure_classifier() -> FailureClassifierBundle:
     feature_config = json.loads((d / "feature_config.json").read_text())
     meta = json.loads((d / "model_metadata.json").read_text())
     explainability = json.loads((d / "explainability.json").read_text())
+    calibration_path = d / "calibration.json"
+    calibration = (
+        Calibration.from_dict(json.loads(calibration_path.read_text()))
+        if calibration_path.exists()
+        else None
+    )
     return FailureClassifierBundle(
         model=model,
         features=feature_config["features"],
         threshold=meta["decision_threshold"],
         explainability=explainability,
         explainer=shap.TreeExplainer(model),
+        calibration=calibration,
     )
 
 

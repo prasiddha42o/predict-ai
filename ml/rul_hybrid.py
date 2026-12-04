@@ -140,3 +140,24 @@ def fit(lstm_val, ridge_val, y_val, rul_cap: int = C.RUL_CAP) -> tuple[HybridCon
         intervals=intervals,
     )
     return config, selection
+
+
+def failure_probability_within(horizon, pred, low, high, coverage: float = INTERVAL_COVERAGE):
+    """P(true RUL <= horizon): the chance an engine fails within `horizon` cycles.
+
+    Built from the three points the hybrid already reports -- the 10th
+    percentile (`low`), the prediction (taken as the median) and the 90th
+    percentile (`high`) -- joined linearly, with the tails extended at the
+    neighbouring slope until they reach 0 and 1. A deliberately simple
+    distribution: it only claims what the fitted interval supports.
+    Vectorised over `pred`/`low`/`high`.
+    """
+    a = (1 - coverage) / 2
+    pred, low, high = (np.atleast_1d(np.asarray(v, dtype=float)) for v in (pred, low, high))
+    tail = a / (0.5 - a)  # extend each tail by this fraction of its inner segment
+    out = np.empty_like(pred)
+    for i, (p, lo, hi) in enumerate(zip(pred, low, high)):
+        xs = np.array([lo - (p - lo) * tail, lo, p, hi, hi + (hi - p) * tail])
+        xs = np.maximum.accumulate(xs + np.arange(5) * 1e-9)  # strictly increasing
+        out[i] = np.interp(horizon, xs, [0.0, a, 0.5, 1 - a, 1.0])
+    return out
