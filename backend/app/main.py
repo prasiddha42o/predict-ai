@@ -10,10 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app import ws
 from app.config import get_settings
 from app.db import engine
 from app.migrations import upgrade_database
-from app import ws
 from app.ml.registry import get_registry
 from app.routers import (
     alerts,
@@ -23,8 +23,10 @@ from app.routers import (
     monitoring,
     planning,
     predictions,
+    whatif,
 )
-from app.ws import router as ws_router, simulator_loop
+from app.ws import router as ws_router
+from app.ws import simulator_loop
 
 settings = get_settings()
 
@@ -67,6 +69,7 @@ app.include_router(maintenance.router)
 app.include_router(monitoring.router)
 app.include_router(planning.router)
 app.include_router(analytics.router)
+app.include_router(whatif.router)
 app.include_router(ws_router)
 
 

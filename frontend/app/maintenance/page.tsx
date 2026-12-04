@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { MachineSummary, MaintenanceRecord, MaintenanceRecordInput } from "@/lib/types";
@@ -43,9 +42,6 @@ export default function MaintenancePage() {
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header>
         <h1 className="text-xl font-semibold">Maintenance history</h1>

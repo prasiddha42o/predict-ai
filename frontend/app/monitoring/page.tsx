@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { DriftReport, DriftSection, DriftStatus, PredictionSignal } from "@/lib/types";
@@ -56,9 +55,6 @@ export default function MonitoringPage() {
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>

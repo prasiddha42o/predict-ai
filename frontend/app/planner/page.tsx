@@ -96,9 +96,6 @@ export default function PlannerPage() {
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header>
         <h1 className="text-xl font-semibold">Maintenance planner</h1>

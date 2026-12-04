@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type {
@@ -126,9 +125,6 @@ export default function AlertHistoryPage() {
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header className="flex items-center justify-between">
         <div>

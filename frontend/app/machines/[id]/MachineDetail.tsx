@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { MachineSummary, Prediction, Reading } from "@/lib/types";
@@ -9,6 +8,7 @@ import { HealthBadge } from "@/components/HealthBadge";
 import { StatTile } from "@/components/StatTile";
 import { SensorChart } from "@/components/SensorChart";
 import { DriversPanel } from "@/components/DriversPanel";
+import { WhatIfPanel } from "@/components/WhatIfPanel";
 
 // Which raw payload fields to chart per machine type, and how to label them.
 // Milling: the five AI4I sensors. Turbofan: three representative C-MAPSS
@@ -149,9 +149,6 @@ export function MachineDetail({ id }: { id: number }) {
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header className="flex items-center justify-between">
         <div>
@@ -195,6 +192,13 @@ export function MachineDetail({ id }: { id: number }) {
       {latest?.explanation && machine.machine_type === "milling" && (
         <DriversPanel explanation={latest.explanation} />
       )}
+
+      <WhatIfPanel
+        key={machine.id}
+        machineId={machine.id}
+        machineType={machine.machine_type}
+        latestReading={readings.at(-1)?.payload}
+      />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium text-ink-secondary">Sensor trends</h2>

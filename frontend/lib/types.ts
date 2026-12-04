@@ -283,3 +283,39 @@ export interface Analytics {
     alert_lead_days: number;
   };
 }
+
+// POST /machines/{id}/what-if -- see backend/app/routers/whatif.py.
+export interface MillingReadingInput {
+  air_temp_k: number;
+  process_temp_k: number;
+  rotational_speed_rpm: number;
+  torque_nm: number;
+  tool_wear_min: number;
+}
+
+export interface WhatIfInput {
+  reading?: MillingReadingInput;
+  offsets_sd?: Record<string, number>;
+}
+
+export interface ScenarioScore {
+  status: HealthStatus;
+  failure_probability: number | null;
+  failure_risk: number | null;
+  risk_basis: string;
+  anomaly_score: number | null;
+  rul_cycles: number | null;
+  expected_failure_cost: number | null;
+  recommendation: PlanRecommendation;
+  explanation: PredictionExplanation | null;
+  inputs: Record<string, number | string>;
+}
+
+export interface WhatIfResult {
+  machine_id: number;
+  machine_type: MachineType;
+  baseline: ScenarioScore | null;
+  scenario: ScenarioScore;
+  adjustable: { name: string; sd: number; value: number }[];
+  max_offset_sd: number;
+}

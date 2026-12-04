@@ -17,6 +17,8 @@ import type {
   PlanQuery,
   Prediction,
   Reading,
+  WhatIfInput,
+  WhatIfResult,
 } from "./types";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -60,6 +62,13 @@ export const api = {
     request<Reading[]>(`/machines/${id}/readings?limit=${limit}`),
   getMachinePredictions: (id: number, limit = 100) =>
     request<Prediction[]>(`/machines/${id}/predictions?limit=${limit}`),
+
+  whatIf: (id: number, body: WhatIfInput, signal?: AbortSignal) =>
+    request<WhatIfResult>(`/machines/${id}/what-if`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    }),
 
   getDrift: (hours = 1) => request<DriftReport>(`/monitoring/drift?hours=${hours}`),
   getPlan: (query: PlanQuery = {}) => request<Plan>(`/planner${queryString(query)}`),

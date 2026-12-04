@@ -80,9 +80,6 @@ export default function AnalyticsPage() {
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-      <Link href="/" className="text-sm text-series-1 hover:underline">
-        ← Fleet
-      </Link>
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
